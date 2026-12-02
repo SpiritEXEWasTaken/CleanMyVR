@@ -1,0 +1,9 @@
+[Unit]
+Description=CleanMyVR guard: re-remove debloated Meta apps that came back
+
+[Service]
+Type=oneshot
+WorkingDirectory=@APP@
+ExecStart=/usr/bin/env python3 -m cleanmyvr --guard
+StandardOutput=append:%h/.local/state/cleanmyvr/guard.log
+StandardError=append:%h/.local/state/cleanmyvr/guard.log

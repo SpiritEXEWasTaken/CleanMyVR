@@ -1,9 +1,13 @@
 """python -m cleanmyvr            -> GUI (falls back to the command line if no GUI is available)
-python -m cleanmyvr --cli      -> guided command line"""
+python -m cleanmyvr --cli      -> guided command line
+python -m cleanmyvr --guard    -> re-remove debloated apps that came back (no questions; used by scripts/guard/)"""
 import sys
 
 
 def main() -> None:
+    if "--guard" in sys.argv:
+        from .guard import run
+        sys.exit(run())
     if "--cli" in sys.argv or "-c" in sys.argv:
         from .cli import main as cli
         cli()

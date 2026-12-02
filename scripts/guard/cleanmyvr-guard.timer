@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the CleanMyVR guard every 3 hours while the computer is on
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
