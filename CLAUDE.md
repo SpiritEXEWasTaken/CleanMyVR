@@ -23,7 +23,7 @@ convenience.
   (`.github/workflows/release.yml`). Only bump it when the user asks for a release, following VERSIONING.txt
   (MAJOR for big updates, MINOR for new features, PATCH for bug fixes only). The launcher's
   versionName/versionCode are stamped from it by `launcher/build.sh`.
-- Each release adds a section to `CHANGELOG.md` (New features, Bug fixes, Removed).
+- Each release adds a section to `app/cleanmyvr/CHANGELOG.md` (New features, Bug fixes, Removed).
 - Never change or regenerate the launcher signing key (repo secrets); installed launchers couldn't update.
 
 ## Map

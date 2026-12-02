@@ -8,7 +8,7 @@ from pathlib import Path
 
 import webview  # pywebview
 
-from .. import __version__, actions, backup, blocker, extras, launcher, updater
+from .. import __version__, actions, backup, blocker, extras, launcher, updater, whatsnew
 from .. import state as S
 from ..device import _resource_dir
 from ..session import connect
@@ -27,6 +27,10 @@ class Api:
     # ---------------------------------------------------------------- info
     def version(self):
         return __version__
+
+    def whats_new(self):
+        text = whatsnew.take()
+        return {"version": __version__, "text": text} if text else None
 
     def connect(self, allow_download=False, serial=None):
         r = connect(serial=serial or None, allow_download=bool(allow_download), progress=self._log)

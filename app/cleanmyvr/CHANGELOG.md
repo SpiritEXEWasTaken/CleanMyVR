@@ -3,6 +3,7 @@
 ## 1.6.0
 
 ### New features
+- After an update, CleanMyVR shows what's new once, in the command line and the GUI.
 - Block permanently now covers every debloated Meta app that has a placeholder: Meta Move, Mixed Reality
   Capture setup, Ruler, Hyperscape capture, In-headset promotions, Performance metrics, Bug report uploader,
   Quest for Business management (on top of WhatsApp, Facebook, Instagram, Theater Elsewhere, Help & Tips,

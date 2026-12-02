@@ -172,6 +172,16 @@ async function extrasPage() {
 }
 
 // ------------------------------------------------------------------ updates
+async function showWhatsNew() {
+  const w = await api.whats_new();
+  if (!w) return;
+  const box = $("#whatsnew");
+  box.innerHTML = `<div class="row"><span class="grow"><b>What's new in CleanMyVR ${esc(w.version)}</b></span>
+    <button id="wn-close">Got it</button></div><pre class="small muted" style="white-space:pre-wrap">${esc(w.text)}</pre>`;
+  box.classList.remove("hidden");
+  $("#wn-close").onclick = () => box.classList.add("hidden");
+}
+
 async function checkUpdate() {
   const u = await api.check_update();
   const bar = $("#update-bar");
@@ -228,4 +238,5 @@ window.addEventListener("pywebviewready", async () => {
   wire();
   doConnect(false);
   checkUpdate();
+  showWhatsNew();
 });

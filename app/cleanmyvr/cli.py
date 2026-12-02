@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, actions, backup, blocker, extras, launcher, updater
+from . import __version__, actions, backup, blocker, extras, launcher, updater, whatsnew
 from . import state as S
 from .session import connect
 
@@ -256,6 +256,15 @@ def fix_drift(h, rc):
             launcher.repair(h, it.get("user"), progress)
 
 
+def show_whats_new() -> None:
+    text = whatsnew.take()
+    if not text:
+        return
+    print(bold(f"\nWhat's new in CleanMyVR {__version__}"))
+    print(dim("\n".join("   " + l for l in text.splitlines())))
+    ask(dim("Press Enter to continue"))
+
+
 def offer_update() -> None:
     u = updater.check()
     if not u["available"]:
@@ -272,6 +281,7 @@ def offer_update() -> None:
 
 def main() -> None:
     offer_update()
+    show_whats_new()
     h = do_connect()
     for n in h.profile.get("notes", [])[:2]:
         print(dim("   note: " + n))

@@ -394,3 +394,21 @@ class Updates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WhatsNew(unittest.TestCase):
+    def test_shown_once_per_version(self):
+        import tempfile
+        from cleanmyvr import __version__, whatsnew
+        with tempfile.TemporaryDirectory() as d:
+            md = Path(d) / "CHANGELOG.md"
+            md.write_text(f"# Changelog\n\n## {__version__}\n\n### New features\n- a\n\n## 1.0.0\n\n- old\n", encoding="utf-8")
+            old = (whatsnew.CHANGELOG, whatsnew.SEEN)
+            whatsnew.CHANGELOG, whatsnew.SEEN = md, Path(d) / "seen.json"
+            try:
+                self.assertEqual(whatsnew.notes(__version__), "### New features\n- a")
+                self.assertIsNone(whatsnew.notes("9.9.9"))
+                self.assertEqual(whatsnew.take(), "### New features\n- a")   # first start after the update
+                self.assertIsNone(whatsnew.take())                             # next start: nothing
+            finally:
+                whatsnew.CHANGELOG, whatsnew.SEEN = old

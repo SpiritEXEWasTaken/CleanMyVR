@@ -10,6 +10,7 @@ datas = [
     (os.path.join(here, "cleanmyvr", "devices"), "cleanmyvr/devices"),
     (os.path.join(here, "cleanmyvr", "gui", "web"), "cleanmyvr/gui/web"),
     (os.path.join(here, "cleanmyvr", "placeholders"), "cleanmyvr/placeholders"),
+    (os.path.join(here, "cleanmyvr", "CHANGELOG.md"), "cleanmyvr"),
 ]
 apk = os.path.join(here, "assets", "launcher.apk")
 if os.path.exists(apk):
