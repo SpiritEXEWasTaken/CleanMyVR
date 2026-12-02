@@ -13,8 +13,8 @@ translations of the UI text, and fixes.
 | Path | What it is |
 | --- | --- |
 | `app/cleanmyvr/` | The Python app. The core uses only the standard library; the window adds pywebview |
-| `app/cleanmyvr/devices/*.json` | **Everything headset-specific**: which apps each debloat level removes, what must never be removed, update blocking. Most contributions only touch these files |
-| `app/cleanmyvr/actions.py` | Debloat, restore, update blocking, storage, environment check, recheck |
+| `app/cleanmyvr/devices/*.json` | **Everything headset-specific**: which apps each debloat level removes, what must never be removed. Most contributions only touch these files |
+| `app/cleanmyvr/actions.py` | Debloat, restore, storage, environment check, recheck |
 | `app/cleanmyvr/backup.py` | Backups and restores, every file SHA-256 checked on the headset |
 | `app/cleanmyvr/state.py` | The record CleanMyVR keeps on the headset (`/sdcard/CleanMyVR/state.json`) |
 | `app/cleanmyvr/cli.py`, `app/cleanmyvr/gui/` | Guided command line, and the window (`gui/web/` is plain HTML/CSS/JS) |

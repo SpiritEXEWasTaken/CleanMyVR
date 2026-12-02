@@ -36,8 +36,6 @@ def plan_debloat(h: Headset, level: str, user: int) -> list[dict]:
     installed = h.adb.packages(user) - blocked     # a placeholder isn't the app
     kept = set(S.user_state(S.load(h), user).get("kept", []))
     items = h.debloat_list(level)
-    if level == "updates":
-        items += h.profile.get("update_blocking", {}).get("remove", [])
     out = []
     for it in items:
         pkg = it["pkg"]
@@ -75,11 +73,9 @@ def debloat(h: Headset, level: str, user: int, progress=_noop, keep: list[str] |
             failed.append({"pkg": it["pkg"], "error": r.text})
             progress(f"FAILED   {it['pkg']}: {r.text}")
     us["removed"] = sorted(set(us["removed"]) | set(removed))
-    us["debloat_level"] = level if level != "updates" else "balanced"
+    us["debloat_level"] = level
     us["updated"] = S.now()
     S.record(st, "debloat", user, level=level, removed=removed, failed=[f["pkg"] for f in failed])
-    if level == "updates":
-        block_updates(h, progress, st=st)
     S.save(h, st)
     progress(f"Done: {len(removed)} removed, {len(failed)} failed. Undo any time with Restore.")
     return {"removed": removed, "failed": failed}
@@ -105,59 +101,6 @@ def restore(h: Headset, user: int, packages: list[str] | None = None, progress=_
     S.record(st, "restore", user, restored=back, needs_store=store)
     S.save(h, st)
     return {"restored": back, "needs_store": store}
-
-
-# ------------------------------------------------------------------ updates
-
-def block_updates(h: Headset, progress=_noop, st: dict | None = None) -> dict:
-    cfg = h.profile.get("update_blocking") or {}
-    own_state = st is None
-    st = st or S.load(h)
-    done = []
-    # Removed on every profile: each profile has its own copy (Meta's updater itself runs on profile 0).
-    for uid, _ in h.adb.users():
-        for it in cfg.get("remove", []):
-            r = h.adb.shell(f"pm uninstall -k --user {uid} {shlex.quote(it['pkg'])}")
-            if "Success" in r.out or it["pkg"] not in h.adb.packages(uid):
-                done.append(f"removed {it['pkg']} (profile {uid})")
-    rs = cfg.get("restrict")
-    if rs:
-        pkg = rs["pkg"]
-        for op in rs.get("appops", []):
-            h.adb.shell(f"cmd appops set --user 0 {pkg} {op} ignore")
-        if rs.get("remove_from_deviceidle_whitelist"):
-            h.adb.shell(f"cmd deviceidle sys-whitelist -{pkg}")
-        done.append(f"restricted {pkg} ({', '.join(rs.get('appops', []))})")
-    for d in done:
-        progress(d)
-    st["updates_blocked"] = {"at": S.now(), "build": h.build, "incremental": h.incremental,
-                             "best_effort": bool(rs)}
-    S.record(st, "block_updates", steps=done)
-    if own_state:
-        S.save(h, st)
-    if rs:
-        progress("Note: " + rs.get("note", "best-effort blocking"))
-    return {"steps": done}
-
-
-def updates_status(h: Headset, st: dict) -> dict:
-    cfg = h.profile.get("update_blocking") or {}
-    issues = []
-    for uid, _ in h.adb.users():
-        installed = h.adb.packages(uid)
-        for it in cfg.get("remove", []):
-            if it["pkg"] in installed:
-                issues.append(f"{it['pkg']} is back on profile {uid}")
-    rs = cfg.get("restrict")
-    if rs:
-        ops = h.adb.sh(f"cmd appops get --user 0 {rs['pkg']}")
-        for op in rs.get("appops", []):
-            if not re.search(rf"^{op}: ignore", ops, re.M):
-                issues.append(f"{rs['pkg']} may run in the background again ({op})")
-    rec = st.get("updates_blocked")
-    if rec and rec.get("incremental") and rec["incremental"] != h.incremental:
-        issues.append(f"system build changed since blocking ({rec['build']} → {h.build}): an update got through")
-    return {"recorded": bool(rec), "issues": issues}
 
 
 # ------------------------------------------------------------------ storage
@@ -241,7 +184,7 @@ def environment_status(h: Headset) -> dict:
 
 def adopt(h: Headset, progress=_noop) -> dict:
     """Record changes made before the state file existed (older scripts, by hand): profile apps that are
-    already gone, update blocking that's already in place, an installed launcher."""
+    already gone, an installed launcher."""
     st = S.load(h)
     found = {}
     for uid, name in h.adb.users():
@@ -255,11 +198,6 @@ def adopt(h: Headset, progress=_noop) -> dict:
             us["updated"] = S.now()
             found[uid] = len(gone)
             progress(f"{name}: {len(gone)} profile apps already removed")
-    if not st.get("updates_blocked") and updates_status(h, {})["issues"] == [] and \
-            (h.profile.get("update_blocking") or {}).get("restrict"):
-        st["updates_blocked"] = {"at": S.now(), "build": h.build, "incremental": h.incremental,
-                                 "best_effort": True, "adopted": True}
-        progress("Update blocking already in place")
     if "com.cleanmyvr.launcher" in h.adb.packages(h.adb.current_user()) and not st.get("launcher"):
         version = h.adb.sh("dumpsys package com.cleanmyvr.launcher | grep -m1 versionName").split("=")[-1]
         st["launcher"] = {"at": S.now(), "user": h.adb.current_user(), "version": version, "adopted": True}
@@ -298,12 +236,6 @@ def recheck(h: Headset) -> dict:
     for uid, name in h.adb.users():
         if str(uid) not in st.get("users", {}) or not st["users"][str(uid)].get("removed"):
             items.append({"area": "debloat", "user": uid, "status": "todo", "text": f"{name}: not debloated yet"})
-    up = updates_status(h, st)
-    if up["recorded"]:
-        items.append({"area": "updates", "status": "drift" if up["issues"] else "ok",
-                      "text": "; ".join(up["issues"]) or "Update blocking still in place (best-effort)"})
-    else:
-        items.append({"area": "updates", "status": "todo", "text": "Updates not blocked"})
     launcher = "com.cleanmyvr.launcher" in h.adb.packages(h.adb.current_user())
     if not launcher:
         items.append({"area": "launcher", "status": "todo", "text": "Launcher not installed"})

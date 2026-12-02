@@ -54,7 +54,8 @@ def _check(h: Headset, pkg: str) -> None:
         raise RuntimeError(f"{pkg} isn't on this headset's list of apps that can be blocked.")
     if h.is_never_remove(pkg):
         raise RuntimeError(f"{pkg} is needed by the Store, games or your account; it can't be blocked.")
-    if h.adb.sh(f"pm list packages -s {shlex.quote(pkg)}").splitlines().count(f"package:{pkg}"):
+    # -u also lists apps removed for this profile: a system app removed here must still be refused
+    if h.adb.sh(f"pm list packages -s -u {shlex.quote(pkg)}").splitlines().count(f"package:{pkg}"):
         raise RuntimeError(f"{pkg} is a system app; only apps Meta installs on top can be blocked.")
     if not placeholder_apk(pkg):
         raise RuntimeError(f"No placeholder for {pkg} comes with this CleanMyVR.")

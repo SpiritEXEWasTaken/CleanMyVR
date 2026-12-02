@@ -32,7 +32,7 @@ def empty(h: Headset) -> dict:
     return {"schema": SCHEMA, "tool": f"CleanMyVR {__version__}", "created": now(), "updated": now(),
             "device": {"profile": h.profile["id"], "model": h.model, "build": h.build,
                        "incremental": h.incremental},
-            "users": {}, "updates_blocked": None, "launcher": None, "environment": None,
+            "users": {}, "launcher": None, "environment": None,
             "backups": [], "history": []}
 
 

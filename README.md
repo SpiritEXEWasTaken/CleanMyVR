@@ -35,8 +35,8 @@ On Linux, if the headset shows as "no permissions", add a udev rule for Meta's U
 - **Recheck**: compares the headset with what CleanMyVR recorded *on the headset* in
   `/sdcard/CleanMyVR/state.json`. It shows what's still in place, what Meta quietly reinstalled, and
   whether a system update slipped through. **Fix what changed** puts it right again.
-- **Debloat** (per profile): *light* (Meta's extra apps), *balanced* (+ promos, telemetry uploaders,
-  business management) or *balanced + block updates* (best-effort). There's a preview, and Restore undoes it.
+- **Debloat** (per profile): *light* (Meta's extra apps) or *balanced* (+ promos, telemetry uploaders,
+  business management). There's a preview, and Restore undoes it.
 - **Block permanently** (Debloat page): for apps Meta keeps reinstalling (WhatsApp, Facebook, Instagram...).
   CleanMyVR uninstalls the app completely and puts a tiny invisible placeholder with the same name in its
   place, so Meta's updates can't bring it back. Every profile; Meta shows a one-time "unauthorized copy"

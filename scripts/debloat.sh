@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove Meta bloat from a Quest profile (reversible, no root).
-# Usage: ./debloat.sh [light|balanced|no-updates|path/to/list.txt] [--dry-run] [--user N]
+# Usage: ./debloat.sh [light|balanced|path/to/list.txt] [--dry-run] [--user N]
 #   --user N   target another headset profile (see: adb shell pm list users). Default: active one.
 source "$(dirname "$0")/common.sh"
 

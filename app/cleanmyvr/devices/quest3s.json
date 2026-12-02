@@ -81,10 +81,6 @@
       }
     ]
   },
-  "update_blocking": {
-    "remove": [],
-    "restrict": null
-  },
   "never_remove": [
     "com.oculus.horizon",
     "com.oculus.store",

@@ -15,10 +15,6 @@
     "light": [],
     "balanced": []
   },
-  "update_blocking": {
-    "remove": [],
-    "restrict": null
-  },
   "never_remove": [],
   "never_remove_prefixes": [
     "horizon.platform.",

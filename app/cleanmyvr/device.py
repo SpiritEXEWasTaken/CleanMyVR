@@ -29,7 +29,7 @@ def load_profiles() -> list[dict]:
 
 GENERIC = {
     "id": "unknown", "name": "Unknown headset", "match": {}, "tested": False, "tested_on": [],
-    "debloat": {"light": [], "balanced": []}, "update_blocking": {"remove": [], "restrict": None},
+    "debloat": {"light": [], "balanced": []},
     "never_remove": [], "never_remove_prefixes": [], "protected": {}, "comes_back": [], "environment": {},
     "notes": ["No profile for this headset yet. Only safe actions (storage report, backups, recheck) are available. "
               "See docs/ADDING_DEVICES.md to add support."],
@@ -61,10 +61,10 @@ class Headset:
         return any(t.get("incremental") == self.incremental for t in self.profile.get("tested_on", []))
 
     def debloat_list(self, level: str) -> list[dict]:
-        """light = light; balanced = light + balanced; updates adds update blocking (handled separately)."""
+        """light = light; balanced = light + balanced."""
         d = self.profile.get("debloat", {})
         items = list(d.get("light", []))
-        if level in ("balanced", "updates"):
+        if level in ("balanced", "updates"):  # "updates" = debloat records from before update blocking was removed
             items += d.get("balanced", [])
         return items
 

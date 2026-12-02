@@ -15,7 +15,7 @@ from cleanmyvr import actions, device
 from cleanmyvr import state as S
 from cleanmyvr.adb import Result
 
-REQUIRED = {"id", "name", "match", "tested", "tested_on", "debloat", "update_blocking", "never_remove",
+REQUIRED = {"id", "name", "match", "tested", "tested_on", "debloat", "never_remove",
             "never_remove_prefixes", "protected", "comes_back", "environment", "notes"}
 
 
@@ -168,14 +168,6 @@ class Actions(unittest.TestCase):
         deb = next(i for i in items if i["area"] == "debloat")
         self.assertEqual(deb["status"], "drift")
         self.assertIn("com.oculus.facebook", deb["came_back"])
-
-    def test_updates_drift_when_build_changes(self):
-        actions.block_updates(self.h)
-        self.assertEqual(actions.updates_status(self.h, S.load(self.h))["issues"], [])
-        self.fake.props["ro.build.version.incremental"] = "99999"
-        h2 = headset(self.fake)
-        issues = actions.updates_status(h2, S.load(h2))["issues"]
-        self.assertTrue(any("build changed" in i for i in issues))
 
     def test_restore(self):
         actions.debloat(self.h, "balanced", 0)
@@ -343,17 +335,6 @@ class Takeover(unittest.TestCase):
         launcher.repair(h, 0)
         self.assertTrue(any("pm grant --user 0 com.cleanmyvr.launcher android.permission.WRITE_SECURE_SETTINGS" in c for c in f.log))
         self.assertEqual(S.load(h)["history"][-1]["action"], "repair_launcher")
-
-
-class UpdateBlocking(unittest.TestCase):
-    def test_blocking_covers_every_profile(self):
-        fake = FakeAdb(["com.oculus.nux.ota", "com.oculus.updater"], users=((0, "Owner"), (10, "Sister")), props=QUEST3_PROPS)
-        h = headset(fake)
-        self.assertTrue(any("profile 10" in i for i in actions.updates_status(h, S.load(h))["issues"]))
-        actions.block_updates(h)
-        self.assertNotIn("com.oculus.nux.ota", fake.pkgs[0])
-        self.assertNotIn("com.oculus.nux.ota", fake.pkgs[10])
-        self.assertEqual(actions.updates_status(h, S.load(h))["issues"], [])
 
 
 class RestoreBackup(unittest.TestCase):

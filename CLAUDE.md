@@ -27,8 +27,8 @@ convenience.
 
 ## Map
 
-- `app/cleanmyvr/devices/*.json`: per-headset debloat lists, `never_remove`, `protected`, `comes_back`,
-  update blocking. Schema enforced by `tests/test_core.py::Profiles`; start new ones from `_template.json`
+- `app/cleanmyvr/devices/*.json`: per-headset debloat lists, `never_remove`, `protected`, `comes_back`.
+  Schema enforced by `tests/test_core.py::Profiles`; start new ones from `_template.json`
 - `blocker.py` (Block permanently: placeholder APKs in `cleanmyvr/placeholders/`, rebuilt with
   `app/packaging/build-placeholders.sh` when a `blockable` list changes), `updater.py` (self-update from GitHub releases), `adb.py` (all adb calls), `device.py` (profile matching, `is_never_remove`), `state.py` (on-headset
   record), `actions.py`, `backup.py`, `launcher.py`, `extras.py`, `cli.py`, `gui/` (pywebview `Api` +

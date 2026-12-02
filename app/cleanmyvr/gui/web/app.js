@@ -197,7 +197,7 @@ function wire() {
   $("#btn-connect").onclick = () => doConnect(false);
   $("#btn-download").onclick = () => doConnect(true);
   $("#btn-recheck").onclick = overview;
-  $("#btn-fix").onclick = () => run("fix_drift", {}, "Re-remove apps that came back, re-apply update blocking and restart the launcher if it stopped?");
+  $("#btn-fix").onclick = () => run("fix_drift", {}, "Re-remove apps that came back and restart the launcher if it stopped?");
   document.querySelectorAll('input[name="level"]').forEach((i) => (i.onchange = debloatPreview));
   $("#btn-debloat").onclick = () => {
     const keep = [...document.querySelectorAll(".db-pick")].filter((c) => !c.checked).map((c) => c.value);

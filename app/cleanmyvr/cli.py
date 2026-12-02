@@ -101,8 +101,7 @@ def menu_debloat(h):
     user = pick_user(h)
     print("   1) light     Meta's extra apps only (Facebook, Instagram, tips, demos)")
     print("   2) balanced  + ads/promos, telemetry uploaders, business device management  (recommended)")
-    print("   3) balanced + block system updates (best-effort; you lose fixes)")
-    level = {"1": "light", "2": "balanced", "3": "updates"}.get(ask("Level", "2"), "balanced")
+    level = {"1": "light", "2": "balanced"}.get(ask("Level", "2"), "balanced")
     plan = actions.plan_debloat(h, level, user)
     todo = [p for p in plan if p["status"] == "remove"]
     print(bold(f"\nApps that can be removed for profile {user}:"))
@@ -111,8 +110,6 @@ def menu_debloat(h):
         print(f"   {i:>2}) [{mark}] {p['pkg']:<38} {dim(p['why'])}")
     if not todo:
         print(dim("   nothing left to remove"))
-        if level == "updates" and yes("Re-apply update blocking?"):
-            actions.block_updates(h, progress)
         return
     keep = [p["pkg"] for p in todo if p["keep"]]
     ans = ask("Numbers to KEEP (e.g. 2,5), Enter to keep the marks above", "")
@@ -253,8 +250,6 @@ def fix_drift(h, rc):
             level = S.user_state(st, it["user"]).get("debloat_level") or "balanced"
             if yes(f"Remove the {len(it['came_back'])} app(s) that came back on profile {it['user']}?"):
                 actions.debloat(h, level, it["user"], progress)
-        if it["area"] == "updates" and it["status"] == "drift" and yes("Re-apply update blocking?"):
-            actions.block_updates(h, progress)
         if it["area"] == "blocked" and it["status"] == "drift" and yes(f"Block {', '.join(it['packages'])} again?"):
             blocker.block(h, it["packages"], progress)
         if it["area"] == "launcher" and it["status"] == "drift" and yes("Restart the launcher's Library takeover?"):
@@ -285,7 +280,7 @@ def main() -> None:
         drift = any(it["status"] == "drift" for it in rc["items"])
         print(bold("\nWhat do you want to do?"))
         options = [("Fix what changed", fix_drift)] if drift else []
-        options += [("Debloat (remove Meta extras, optionally block updates)", menu_debloat),
+        options += [("Debloat (remove Meta extras)", menu_debloat),
                     ("Block apps permanently (ones Meta keeps reinstalling)", menu_block),
                     ("Back up photos, videos and game saves", menu_backup),
                     ("Storage: see what's big, clear caches", menu_storage),

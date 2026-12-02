@@ -88,23 +88,6 @@
       }
     ]
   },
-  "update_blocking": {
-    "remove": [
-      {
-        "pkg": "com.oculus.nux.ota",
-        "why": "Out-of-box system update flow"
-      }
-    ],
-    "restrict": {
-      "pkg": "com.oculus.updater",
-      "appops": [
-        "RUN_ANY_IN_BACKGROUND",
-        "RUN_IN_BACKGROUND"
-      ],
-      "remove_from_deviceidle_whitelist": true,
-      "note": "Protected by Meta: cannot be uninstalled or disabled without root. Restricting background work is best-effort."
-    }
-  },
   "never_remove": [
     "com.oculus.horizon",
     "com.oculus.store",
@@ -197,6 +180,54 @@
       "name": "Hand-tracking tutorial",
       "why": "Hand-tracking tutorial (~330 MB)",
       "tested": true
+    },
+    {
+      "pkg": "com.oculus.fitnesstracker",
+      "name": "Meta Move",
+      "why": "Meta Move fitness overlay",
+      "tested": false
+    },
+    {
+      "pkg": "com.oculus.mobile_mrc_setup",
+      "name": "Mixed Reality Capture setup",
+      "why": "Mixed Reality Capture setup tool",
+      "tested": false
+    },
+    {
+      "pkg": "com.meta.curio.ruler",
+      "name": "Ruler",
+      "why": "Meta demo app Ruler",
+      "tested": false
+    },
+    {
+      "pkg": "com.meta.HyperscapeHmdCapture",
+      "name": "Hyperscape capture",
+      "why": "Hyperscape room-capture demo",
+      "tested": false
+    },
+    {
+      "pkg": "com.oculus.quickpromotionservice",
+      "name": "In-headset promotions",
+      "why": "In-headset promos / ads",
+      "tested": false
+    },
+    {
+      "pkg": "com.oculus.ovrmonitormetricsservice",
+      "name": "Performance metrics",
+      "why": "Performance metrics telemetry",
+      "tested": false
+    },
+    {
+      "pkg": "com.oculus.bugreportuploader",
+      "name": "Bug report uploader",
+      "why": "Uploads bug reports and logs to Meta",
+      "tested": false
+    },
+    {
+      "pkg": "com.oculus.q4b.mdm",
+      "name": "Quest for Business management",
+      "why": "Quest for Business device management",
+      "tested": false
     }
   ]
 }

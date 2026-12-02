@@ -97,7 +97,6 @@ class Api:
             "debloat": lambda: actions.debloat(h, args["level"], int(args["user"]), self._log,
                                                keep=args.get("keep")),
             "restore": lambda: actions.restore(h, int(args["user"]), progress=self._log),
-            "block_updates": lambda: actions.block_updates(h, self._log),
             "fix_drift": lambda: self._fix_drift(h),
             "backup": lambda: backup.backup(h, int(args["user"]), args["dest"], args.get("media", True),
                                             args.get("saves", True), self._log),
@@ -139,8 +138,6 @@ class Api:
             if it["area"] == "debloat":
                 level = S.user_state(st, it["user"]).get("debloat_level") or "balanced"
                 actions.debloat(h, level, it["user"], self._log)
-            elif it["area"] == "updates":
-                actions.block_updates(h, self._log)
             elif it["area"] == "blocked":
                 blocker.block(h, it.get("packages", []), self._log)
             elif it["area"] == "launcher":

@@ -53,7 +53,6 @@ as unsafe in your notes. If removal fails (`DELETE_FAILED_INTERNAL_ERROR`), add 
 
 - `debloat.light`: optional Meta apps (social apps, tips, demos). Not games.
 - `debloat.balanced`: background services (promos, telemetry uploaders, business management).
-- `update_blocking`: only what you tested. Keep `restrict` best-effort and say so in `note`.
 - `never_remove`: everything you found the Store, games, accounts or Home depend on.
 - `comes_back`: packages Meta reinstalled on its own while you tested.
 - `tested: true`, and add `{build, incremental, horizon_os, date}` to `tested_on`.
