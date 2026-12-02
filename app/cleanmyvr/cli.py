@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -261,7 +262,15 @@ def show_whats_new() -> None:
     if not text:
         return
     print(bold(f"\nWhat's new in CleanMyVR {__version__}"))
-    print(dim("\n".join("   " + l for l in text.splitlines())))
+    for line in text.splitlines():
+        line = re.sub(r"\*\*([^*]+)\*\*", lambda m: bold(m.group(1)), line)
+        line = re.sub(r"`([^`]+)`", r"\1", line)
+        if line.startswith("#"):
+            print("\n   " + bold(line.lstrip("#").strip()))
+        elif re.match(r"\s*[-*] ", line):
+            print("   • " + re.sub(r"^\s*[-*] ", "", line))
+        elif line.strip():
+            print("   " + line)
     ask(dim("Press Enter to continue"))
 
 

@@ -172,12 +172,27 @@ async function extrasPage() {
 }
 
 // ------------------------------------------------------------------ updates
+// Small Markdown renderer for CHANGELOG sections: headings, bullet lists, paragraphs, **bold**, `code`.
+function md(text) {
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  let html = "", list = false;
+  const close = () => { if (list) { html += "</ul>"; list = false; } };
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    if (/^#{2,4} /.test(line)) { close(); const lvl = line.match(/^#+/)[0].length + 2; html += `<h${Math.min(lvl, 5)}>${inline(line.replace(/^#+ /, ""))}</h${Math.min(lvl, 5)}>`; }
+    else if (/^\s*[-*] /.test(line)) { if (!list) { html += "<ul>"; list = true; } html += `<li>${inline(line.replace(/^\s*[-*] /, ""))}</li>`; }
+    else if (line === "") close();
+    else { close(); html += `<p>${inline(line)}</p>`; }
+  }
+  return close(), html;
+}
+
 async function showWhatsNew() {
   const w = await api.whats_new();
   if (!w) return;
   const box = $("#whatsnew");
   box.innerHTML = `<div class="row"><span class="grow"><b>What's new in CleanMyVR ${esc(w.version)}</b></span>
-    <button id="wn-close">Got it</button></div><pre class="small muted" style="white-space:pre-wrap">${esc(w.text)}</pre>`;
+    <button id="wn-close">Got it</button></div><div class="small">${md(w.text)}</div>`;
   box.classList.remove("hidden");
   $("#wn-close").onclick = () => box.classList.add("hidden");
 }

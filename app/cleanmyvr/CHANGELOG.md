@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+
+### Bug fixes
+- "What's new" shows the changelog formatted (headings, lists, bold, code) in the command line and the GUI.
+
 ## 1.6.0
 
 ### New features
