@@ -15,15 +15,16 @@ SERVICE = f"{PKG}/{PKG}.LibraryInterceptor"
 GUARD_PERMISSION = "android.permission.WRITE_SECURE_SETTINGS"
 
 
-def find_apk() -> Path | None:
-    candidates = []
+def find_apk(progress=lambda m: None) -> Path:
+    """The launcher to install: the release copy bundled with this CleanMyVR, or the latest GitHub release.
+    Never a local build from launcher/build.sh: it's signed with a different key, and Android won't update an
+    installed launcher with it (INSTALL_FAILED_UPDATE_INCOMPATIBLE). CLEANMYVR_LAUNCHER_APK overrides this."""
     if os.environ.get("CLEANMYVR_LAUNCHER_APK"):
-        candidates.append(Path(os.environ["CLEANMYVR_LAUNCHER_APK"]))
-    if getattr(sys, "_MEIPASS", None):
-        candidates.append(Path(sys._MEIPASS) / "assets" / "launcher.apk")
-    repo = Path(__file__).resolve().parents[2]
-    candidates += [repo / "launcher" / "launcher.apk", repo / "app" / "assets" / "launcher.apk"]
-    return next((c for c in candidates if c.exists()), None)
+        return Path(os.environ["CLEANMYVR_LAUNCHER_APK"])
+    if getattr(sys, "_MEIPASS", None) and (Path(sys._MEIPASS) / "assets" / "launcher.apk").exists():
+        return Path(sys._MEIPASS) / "assets" / "launcher.apk"     # the Windows build: a release copy
+    from . import updater
+    return updater.release_launcher_apk(progress)
 
 
 def _set_service(h: Headset, user: int, on: bool) -> None:
@@ -41,9 +42,7 @@ def _set_service(h: Headset, user: int, on: bool) -> None:
 
 
 def install(h: Headset, user: int, progress=lambda m: None) -> dict:
-    apk = find_apk()
-    if not apk:
-        raise RuntimeError("launcher.apk not found. Build it with launcher/build.sh, or use a release download.")
+    apk = find_apk(progress)
     r = h.adb.run("install", "-r", "--user", str(user), str(apk), timeout=300)
     if "Success" not in r.out:
         raise RuntimeError(f"Install failed: {r.text}")

@@ -11,6 +11,7 @@ to turn it off). apply() then updates in the way that fits how CleanMyVR was ins
 from __future__ import annotations
 
 import hashlib
+import hashlib
 import json
 import os
 import re
@@ -47,6 +48,25 @@ def install_kind() -> str:
     if (Path(__file__).resolve().parents[2] / ".git").exists():
         return "git"
     return "manual"
+
+
+def release_launcher_apk(progress=lambda m: None) -> Path:
+    """Download launcher.apk from the latest GitHub release (signed with the release key that installed
+    launchers were signed with), checked against the release's SHA256SUMS.txt. Returns the saved file."""
+    from .adb import data_dir
+    rel = json.loads(_get(LATEST))
+    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+    if "launcher.apk" not in assets or "SHA256SUMS.txt" not in assets:
+        raise RuntimeError(f"Release {rel.get('tag_name', '?')} has no launcher.apk")
+    sums = dict(reversed(l.split(None, 1)) for l in _get(assets["SHA256SUMS.txt"]).decode().splitlines() if l.strip())
+    progress(f"Downloading the launcher from release {rel['tag_name']}")
+    data = _get(assets["launcher.apk"], timeout=300)
+    if hashlib.sha256(data).hexdigest() != sums.get("launcher.apk"):
+        raise RuntimeError("launcher.apk doesn't match the release's SHA256SUMS.txt; not installing it")
+    out = data_dir() / "launcher" / "launcher.apk"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    return out
 
 
 def check() -> dict:

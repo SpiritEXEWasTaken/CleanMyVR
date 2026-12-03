@@ -38,7 +38,7 @@ class Api:
         if self._h:
             r["device"] = self._h.summary()
             r["users"] = actions.profiles(self._h)
-            r["launcher_apk"] = bool(launcher.find_apk())
+            r["launcher_apk"] = True      # downloaded from the latest release when needed
         return r
 
     def recheck(self):

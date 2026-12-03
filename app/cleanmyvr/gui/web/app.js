@@ -147,8 +147,7 @@ async function envPage() {
 }
 
 async function launcherPage() {
-  $("#ln-box").innerHTML = conn.launcher_apk ? "Ready to install. Takes over the Library button; undo with Remove."
-    : `<span class="muted">launcher.apk isn't bundled with this copy. Build it with launcher/build.sh or use a release download.</span>`;
+  $("#ln-box").innerHTML = "Ready to install. Downloads the latest release's launcher if needed. Takes over the Library button; undo with Remove.";
   $("#btn-ln-install").disabled = !conn.launcher_apk;
 }
 

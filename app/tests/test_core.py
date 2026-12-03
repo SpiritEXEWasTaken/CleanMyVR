@@ -412,3 +412,31 @@ class WhatsNew(unittest.TestCase):
                 self.assertIsNone(whatsnew.take())                             # next start: nothing
             finally:
                 whatsnew.CHANGELOG, whatsnew.SEEN = old
+
+
+class LauncherApk(unittest.TestCase):
+    def test_never_uses_a_local_build(self):
+        import os
+        from cleanmyvr import launcher
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CLEANMYVR_LAUNCHER_APK", None)
+            fake = Path("/nonexistent/launcher.apk")
+            with mock.patch("cleanmyvr.updater.release_launcher_apk", return_value=fake) as rel:
+                self.assertEqual(launcher.find_apk(), fake)
+                rel.assert_called_once()
+
+    def test_rejects_download_that_does_not_match_sums(self):
+        import json
+        from cleanmyvr import updater
+        rel = {"tag_name": "v9.9.9", "assets": [
+            {"name": "launcher.apk", "browser_download_url": "https://x/launcher.apk"},
+            {"name": "SHA256SUMS.txt", "browser_download_url": "https://x/SHA256SUMS.txt"}]}
+        def fake_get(url, timeout=10):
+            if url.endswith("latest"):
+                return json.dumps(rel).encode()
+            if url.endswith("SHA256SUMS.txt"):
+                return b"0000  launcher.apk\n"
+            return b"not the real apk"
+        with mock.patch.object(updater, "_get", side_effect=fake_get):
+            with self.assertRaises(RuntimeError):
+                updater.release_launcher_apk()
