@@ -5,6 +5,12 @@
 [![Latest release](https://img.shields.io/github/v/release/SpiritEXEWasTaken/CleanMyVR?label=release)](https://github.com/SpiritEXEWasTaken/CleanMyVR/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/SpiritEXEWasTaken/CleanMyVR)](LICENSE)
 
+![Mostly coded by Claude Code](https://img.shields.io/badge/mostly%20coded%20by-Claude%20Code-D97757)
+![Last commit](https://img.shields.io/github/last-commit/SpiritEXEWasTaken/CleanMyVR)
+
+> [!WARNING]
+> **Mostly coded by Claude Code.** This project was written mostly by an AI coding assistant and only lightly reviewed by a human. It removes and changes apps and settings on a Meta Quest over USB, so read the code and test it on a headset you can afford to reset before you trust it.
+
 Debloat, clean up, back up and fix a **Meta Quest** over USB, with a guided app for Windows, macOS
 and Linux. No root, nothing to sideload onto the headset, and every change can be undone. Inspired by
 [cleanyourtv](https://github.com/Gathin23/cleanyourtv).
