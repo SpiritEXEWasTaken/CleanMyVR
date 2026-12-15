@@ -40,10 +40,7 @@ final class MetaInfo {
 
     /** Store banner downloaded for this app (used when you haven't set your own cover). */
     static File bannerFile(Context c, String pkg) {
-        File d = new File(c.getExternalFilesDir(null), "meta-covers");
-        //noinspection ResultOfMethodCallIgnored
-        d.mkdirs();
-        return new File(d, pkg + ".img");
+        return new File(MainActivity.appDir(c, "meta-covers"), pkg + ".img");
     }
 
     /** Cached info only (no network). null if unknown or the app isn't in the database. */
@@ -57,10 +54,20 @@ final class MetaInfo {
         }
     }
 
-    /** True when there's no cached answer (including "not in the database") or it's older than a week. */
+    /**
+     * True when there's no cached answer (including "not in the database"), it's older than a week, or the
+     * banner is missing: a banner download can fail (network, storage not ready yet) and the JSON alone would
+     * then stop us from ever trying again.
+     */
     static boolean needsFetch(Context c, String pkg) {
         File f = jsonFile(c, pkg);
-        return !f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE;
+        if (!f.exists() || System.currentTimeMillis() - f.lastModified() > MAX_AGE) return true;
+        MetaInfo m = cached(c, pkg);
+        if (m != null && m.landscape != null && !m.landscape.isEmpty()) {
+            File b = bannerFile(c, pkg);
+            return !b.exists() || b.length() == 0;
+        }
+        return false;
     }
 
     /**
@@ -73,6 +80,7 @@ final class MetaInfo {
         try {
             body = Http.getText(String.format(URL, pkg));
         } catch (Exception e) {
+            android.util.Log.i("CleanMyVrLauncher", "MetaMetadata " + pkg + ": " + e);
             if (e.getMessage() != null && e.getMessage().contains("HTTP 404")) touchEmpty(f);
             return false;
         }
@@ -90,7 +98,10 @@ final class MetaInfo {
         if (info.landscape != null && !info.landscape.isEmpty()) {
             try {
                 Http.download(info.landscape, bannerFile(c, pkg), null);
-            } catch (Exception ignored) { }
+                android.util.Log.i("CleanMyVrLauncher", "MetaMetadata banner ok: " + pkg);
+            } catch (Exception e) {
+                android.util.Log.i("CleanMyVrLauncher", "MetaMetadata banner " + pkg + ": " + e);
+            }
         }
         return true;
     }

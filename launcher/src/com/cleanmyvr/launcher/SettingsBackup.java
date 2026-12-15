@@ -15,7 +15,8 @@ import org.json.JSONObject;
 
 /**
  * Keeps a copy of the launcher's settings (favorites, renames, categories, game/app choices, store sources)
- * next to the covers, in Android/data/com.cleanmyvr.launcher/files/settings-backup.json. If the launcher
+ * next to the covers, in Android/data/com.cleanmyvr.launcher/files/settings-backup.json (or the app's own storage
+ * when that folder can't be written). If the launcher
  * starts with empty settings and that file is there (e.g. the files were copied back after a reinstall),
  * it restores them. Covers in the same folder come along the same way.
  */
@@ -42,8 +43,7 @@ final class SettingsBackup {
                 }
                 root.put(f, o);
             }
-            File dir = c.getExternalFilesDir(null);
-            if (dir == null) return;
+            File dir = MainActivity.appDir(c, "");
             File tmp = new File(dir, NAME + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(root.toString().getBytes(StandardCharsets.UTF_8)); }
             if (!tmp.renameTo(new File(dir, NAME))) tmp.delete();
@@ -55,8 +55,7 @@ final class SettingsBackup {
     /** Restore into a fresh install (no settings yet), or when a "restore-now" file sits next to the backup. */
     static void restoreIfFresh(Context c) {
         try {
-            File dir = c.getExternalFilesDir(null);
-            if (dir == null) return;
+            File dir = MainActivity.appDir(c, "");
             File f = new File(dir, NAME), marker = new File(dir, "restore-now");
             boolean fresh = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getAll().isEmpty();
             if (!f.exists() || !(fresh || marker.exists())) return;

@@ -63,12 +63,23 @@ public class CrashGuard extends BroadcastReceiver {
     /** Switch our accessibility service off and on (Android then starts it fresh). False without permission. */
     static boolean restartTakeover(Context c, Handler h, Runnable then) {
         String svc = new ComponentName(c, LibraryInterceptor.class).flattenToString();
+        // With Shizuku the launcher can change the accessibility settings itself: no grant needed.
+        if (Shell.available()) {
+            String cur = Shell.exec("settings get secure enabled_accessibility_services");
+            String without = withoutService(cur == null ? "" : cur.trim(), c.getPackageName());
+            Shell.exec("settings put secure enabled_accessibility_services '" + without + "'");
+            h.postDelayed(() -> {
+                Shell.exec("settings put secure enabled_accessibility_services '"
+                        + (without.isEmpty() ? svc : without + ":" + svc) + "'");
+                Shell.exec("settings put secure accessibility_enabled 1");
+                Log.i(TAG, "guard: Library takeover restarted (Shizuku)");
+                if (then != null) then.run();
+            }, 600);
+            return true;
+        }
         try {
             String cur = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            StringBuilder others = new StringBuilder();
-            if (cur != null) for (String s : cur.split(":"))
-                if (!s.isEmpty() && !s.startsWith(c.getPackageName() + "/")) others.append(others.length() > 0 ? ":" : "").append(s);
-            String without = others.toString();
+            String without = withoutService(cur == null ? "" : cur, c.getPackageName());
             Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, without);
             h.postDelayed(() -> {
                 try {
@@ -86,6 +97,15 @@ public class CrashGuard extends BroadcastReceiver {
             Log.w(TAG, "guard: no WRITE_SECURE_SETTINGS (CleanMyVR grants it); can't restart the takeover");
             return false;
         }
+    }
+
+    /** The accessibility list without our service ("null" and empty entries dropped). */
+    private static String withoutService(String cur, String pkgName) {
+        StringBuilder others = new StringBuilder();
+        for (String s : cur.split(":"))
+            if (!s.isEmpty() && !s.equals("null") && !s.startsWith(pkgName + "/"))
+                others.append(others.length() > 0 ? ":" : "").append(s);
+        return others.toString();
     }
 
     /** Is the takeover switched on but not actually running (e.g. it crashed earlier)? */

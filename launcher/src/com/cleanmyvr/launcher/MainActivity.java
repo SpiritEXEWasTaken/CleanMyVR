@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     static final String EXTRA_CLOSE = "close";
     static final String TAB_FAV = "fav", TAB_ALL = "all", TAB_VR = "vr", TAB_2D = "2d", TAB_SIDE = "side", TAB_STOCK = "stock";
     private static final String CAT_PREFIX = "cat:";
-    private static final int REQ_COVER = 1, REQ_WALLPAPER = 2, REQ_APK = 3;
+    private static final int REQ_COVER = 1, REQ_WALLPAPER = 2, REQ_APK = 3, REQ_SHIZUKU = 1001;
 
     // Dark minimal palette
     static final int BG = 0xFF0E0F13, SURFACE = 0xD91A1D24, SURFACE_HI = 0xE6262A33,
@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
     private TextView pullHint;                 // "Pull down to refresh" above the list
     private float pullStartY = -1;
     private boolean pulling;
+    private TextView snack;                    // short messages, drawn inside the panel (see toast)
     private EditText search;
     private ImageView wallpaperView;
     private View wallpaperScrim;
@@ -113,7 +114,10 @@ public class MainActivity extends Activity {
     /** Was the launcher what you were looking at when the Meta button was pressed? */
     static boolean wasInFront(long now) {
         // Navigator taking focus pauses us a moment before the accessibility event arrives.
-        return isAlive() && (resumed || now - pausedAt < 1500);
+        boolean inFront = isAlive() && (resumed || now - pausedAt < 1500);
+        android.util.Log.i("CleanMyVrLauncher", "wasInFront=" + inFront + " alive=" + isAlive()
+                + " resumed=" + resumed + " sincePause=" + (now - pausedAt));
+        return inFront;
     }
 
     @Override
@@ -156,10 +160,13 @@ public class MainActivity extends Activity {
             return;
         }
         current = new java.lang.ref.WeakReference<>(this);
+        Http.webUserAgent = android.webkit.WebSettings.getDefaultUserAgent(this);
         CrashGuard.install(this);
         SettingsBackup.restoreIfFresh(this);
         prefs = new Prefs(this);
         repo = new AppRepo(this);
+        Shell.watchBinder();
+        grantOwnPermissions();
         tab = prefs.tab();
         storePage = new StorePage(this);
         getWindow().getDecorView().setBackgroundColor(BG);
@@ -173,6 +180,7 @@ public class MainActivity extends Activity {
             render();
         }
         showGameMenu(getIntent().getStringExtra(EXTRA_GAME));
+        showGameMenuSoon();
         if (getIntent().getBooleanExtra(EXTRA_CLOSE, false)) ui.postDelayed(this::finish, 250);
     }
 
@@ -180,6 +188,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        StorePage.onCaptchaReturn();   // the captcha browser closed: retry the store step
+        grantOwnPermissions();      // Shizuku's binder may have arrived after onCreate
+        askShizukuOnce();
         // The takeover is switched on but not running (it crashed some time ago): restart it.
         if (CrashGuard.takeoverStuck(this)) CrashGuard.restartTakeover(this, ui, () -> toast("Library takeover restarted"));
         if (stopAttempted) { stopAttempted = false; showGameMenu(null); }
@@ -201,8 +212,42 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    private static final Map<String, File> dirCache = new HashMap<>();
+
+    /**
+     * A folder for covers and store banners: the app's external folder when it can write there, else its own
+     * storage. Some profiles (a second user on the headset) refuse writes to Android/data with EACCES, and then
+     * no cover would ever load.
+     */
+    static File appDir(android.content.Context c, String name) {
+        synchronized (dirCache) {
+            File cached = dirCache.get(name);
+            if (cached != null) return cached;
+        }
+        File found = null;
+        File ext = c.getExternalFilesDir(null);
+        if (ext != null) {
+            File d = name.isEmpty() ? ext : new File(ext, name);
+            if (d.isDirectory() || d.mkdirs()) {
+                File probe = new File(d, ".write-test");
+                try (OutputStream out = new FileOutputStream(probe)) { out.write(1); found = d; }
+                catch (Exception ignored) { }
+                //noinspection ResultOfMethodCallIgnored
+                probe.delete();
+            }
+        }
+        if (found == null) {
+            found = name.isEmpty() ? c.getFilesDir() : new File(c.getFilesDir(), name);
+            //noinspection ResultOfMethodCallIgnored
+            found.mkdirs();
+            android.util.Log.i("CleanMyVrLauncher", "external storage is not writable, using " + found);
+        }
+        synchronized (dirCache) { dirCache.put(name, found); }
+        return found;
+    }
+
     private static void warmImages(android.content.Context c, List<AppRepo.App> list) {
-        File dir = new File(c.getExternalFilesDir(null), "covers");
+        File dir = appDir(c, "covers");
         for (AppRepo.App a : list) {
             if (!coverCache.containsKey(a.pkg)) {
                 File f = coverSource(c, a.pkg);
@@ -214,7 +259,7 @@ public class MainActivity extends Activity {
 
     /** Your own cover if you set one, otherwise the store banner (when online info is on). */
     static File coverSource(android.content.Context c, String pkg) {
-        File custom = new File(new File(c.getExternalFilesDir(null), "covers"), pkg + ".img");
+        File custom = new File(appDir(c, "covers"), pkg + ".img");
         if (custom.exists() || !new Prefs(c).onlineInfo()) return custom;
         File store = MetaInfo.bannerFile(c, pkg);
         return store.exists() && store.length() > 0 ? store : custom;
@@ -264,6 +309,7 @@ public class MainActivity extends Activity {
         if (intent.getBooleanExtra(EXTRA_CLOSE, false)) { ui.postDelayed(this::finish, 250); return; }
         setIntent(intent);
         showGameMenu(intent.getStringExtra(EXTRA_GAME));
+        showGameMenuSoon();
         reload();
     }
 
@@ -328,7 +374,7 @@ public class MainActivity extends Activity {
         tabsScroll.addView(tabsRow);
         root.addView(tabsScroll);
 
-        scroll = new ScrollView(this);
+        scroll = new PullScroll();
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -338,7 +384,6 @@ public class MainActivity extends Activity {
         pullHint.setGravity(Gravity.CENTER);
         pullHint.setVisibility(View.GONE);
         root.addView(pullHint, new LinearLayout.LayoutParams(-1, -2));
-        scroll.setOnTouchListener((v, e) -> { onPull(e); return false; });   // false: scrolling still works
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         scroll.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
             if (r - l != or - ol) render();
@@ -796,12 +841,12 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    /** Custom covers live in /sdcard/Android/data/com.cleanmyvr.launcher/files/covers/<package>.img */
+    /**
+     * Custom covers live in /sdcard/Android/data/com.cleanmyvr.launcher/files/covers/&lt;package&gt;.img, or in the
+     * app's own storage when that folder can't be written (see appDir).
+     */
     private File coverFile(String pkg) {
-        File dir = new File(getExternalFilesDir(null), "covers");
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        return new File(dir, pkg + ".img");
+        return new File(appDir(this, "covers"), pkg + ".img");
     }
 
     private int dominant(AppRepo.App a) {
@@ -957,8 +1002,15 @@ public class MainActivity extends Activity {
                             : "Inside VR games the Meta button opens Meta's menu again");
                     return true;
                 });
+        menu.add(shizukuLabel()).setOnMenuItemClickListener(i -> { shizukuTapped(); return true; });
         menu.add("Open Meta's Library once").setOnMenuItemClickListener(i -> { openMetaLibrary(); return true; });
-        menu.add("Refresh").setOnMenuItemClickListener(i -> { coverCache.clear(); reload(); return true; });
+        menu.add("Refresh").setOnMenuItemClickListener(i -> {
+            AppRepo.invalidate();
+            coverCache.clear();
+            reload();
+            toast("Re-reading installed apps…");
+            return true;
+        });
         m.show();
     }
 
@@ -968,6 +1020,7 @@ public class MainActivity extends Activity {
      * "Go To Settings" app) fall back to Settings' own App info page, where OPEN starts it.
      */
     private void openAndroidSettings() {
+        if (Shell.ok("am start -n com.android.settings/.Settings")) return;   // Shizuku: the shell may open it
         Intent i = getPackageManager().getLaunchIntentForPackage("com.android.settings");
         if (i != null) {
             try {
@@ -1009,6 +1062,62 @@ public class MainActivity extends Activity {
     /** Android's App info page, not Meta's. */
     private void openAppInfo(String pkg) {
         if (!AppRepo.openAppInfo(this, pkg)) toast("App info isn't available");
+    }
+
+    // ------------------------------------------------------------------ Shizuku (optional shell access)
+
+    /** What the ⋯ menu says about Shizuku, so you can see why things are faster or not. */
+    private String shizukuLabel() {
+        if (!Shell.running()) return "Shizuku: off (uses the normal way)";
+        if (Shell.available()) return "Shizuku: on (no dialogs, exact app in front)";
+        return "Shizuku: running, not allowed (tap to allow)";
+    }
+
+    private void shizukuTapped() {
+        if (!Shell.running()) {
+            if (repo.launch(Shell.SHIZUKU_PKG)) toast("Start Shizuku in the headset, then come back here");
+            else toast("Shizuku isn't installed. CleanMyVR → Extras installs it.");
+            return;
+        }
+        if (!Shell.available()) { Shell.requestPermission(REQ_SHIZUKU); return; }
+        toast("Shizuku is on: the launcher runs shell commands through it");
+    }
+
+    /**
+     * Shizuku is running but hasn't allowed this launcher yet: ask once (Shizuku shows its own Allow dialog).
+     * Shizuku keeps its own list of allowed apps, so a computer can't grant this over USB.
+     */
+    private static boolean shizukuAskedThisRun;
+
+    private void askShizukuOnce() {
+        if (shizukuAskedThisRun || !Shell.needsPermission()) return;
+        shizukuAskedThisRun = true;
+        toast("Shizuku is running: press Allow so the launcher can use it");
+        ui.postDelayed(() -> Shell.requestPermission(REQ_SHIZUKU), 1500);
+    }
+
+    /** Shizuku is on: hand the launcher the rights it otherwise only gets from a computer over USB. */
+    private void grantOwnPermissions() {
+        if (!Shell.available()) return;
+        final String p = getPackageName();
+        bg.execute(() -> {
+            Shell.exec("appops set " + p + " GET_USAGE_STATS allow");
+            Shell.exec("appops set " + p + " REQUEST_INSTALL_PACKAGES allow");
+            Shell.exec("pm grant " + p + " android.permission.WRITE_SECURE_SETTINGS");
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_SHIZUKU) return;
+        Shell.forget();
+        if (Shell.available()) {
+            grantOwnPermissions();
+            toast("Shizuku allowed: no dialogs and the exact app in front");
+        } else {
+            toast("Shizuku permission was not allowed");
+        }
     }
 
     private boolean takeoverEnabled() {
@@ -1076,10 +1185,15 @@ public class MainActivity extends Activity {
             "keyboard", "camera", "gallery", "tv", "video", "music", "stream", "streaming", "cast", "remote", "vpn",
             "chat", "messenger", "discord", "youtube", "meta", "quest", "account", "accounts", "center"));
 
+    /** Meta's own games that the store data doesn't mark as games (MetaMetadata has no category for them). */
+    private static final java.util.Set<String> META_GAMES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "com.meta.curio.toybox"));      // First Encounters
+
     /** Best guess from what the app declares about itself, how it's installed and its name. */
     static int guess(AppRepo.App a) {
         String p = a.pkg;
         if (a.system || p.startsWith("com.android.") || p.startsWith("horizonos")) return GUESS_APP;
+        if (META_GAMES.contains(p)) return GUESS_GAME;
         // Meta's own apps: games like First Encounters are listed as Games in the store; the rest are apps.
         if (p.startsWith("com.oculus.") || p.startsWith("com.meta.") || p.startsWith("com.facebook."))
             return "Games".equalsIgnoreCase(a.storeCategory) ? GUESS_GAME : GUESS_APP;
@@ -1122,6 +1236,52 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ pull to refresh
+
+    /**
+     * The list. It reports pull-down gestures itself, because a tile is clickable: when the drag starts on a
+     * tile the tile takes the touch and the ScrollView never sees it, so the pull was missed (e.g. on the
+     * Meta Stock tab, where the few tiles sit at the top). A downward drag from the top now takes the gesture
+     * from the tile (which cancels the tile's click) and shows the refresh hint.
+     */
+    private final class PullScroll extends ScrollView {
+        private float downX, downY, downRawY;
+        private boolean ownsPull;
+
+        PullScroll() { super(MainActivity.this); }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    ownsPull = false;
+                    downX = e.getX();
+                    downY = e.getY();
+                    downRawY = e.getRawY();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!ownsPull && getScrollY() == 0) {
+                        float dy = e.getY() - downY;
+                        if (dy > dp(20) && dy > Math.abs(e.getX() - downX) * 1.5f) {
+                            ownsPull = true;
+                            pullStartY = downRawY;   // count the drag from where the finger went down
+                        }
+                    }
+                    break;
+            }
+            return ownsPull || super.onInterceptTouchEvent(e);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            onPull(e);
+            if (ownsPull) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) ownsPull = false;
+                return true;
+            }
+            return super.onTouchEvent(e);
+        }
+    }
 
     /** Drag down from the top of the list to re-read installed apps (no need to restart the launcher). */
     private void onPull(MotionEvent e) {
@@ -1179,6 +1339,26 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ in-game menu
+
+    /**
+     * Look again for the app behind the launcher when the Meta button opened us without knowing it.
+     * Android's usage record can be a moment behind, and then the launcher opened as the normal Library
+     * instead of the in-game menu. A second look a moment later usually finds the game.
+     */
+    private final Runnable checkGame = () -> {
+        if (gamePkg != null || isFinishing() || isDestroyed()) return;
+        String g = LibraryInterceptor.vrAppInFront(this);
+        if (g != null) {
+            android.util.Log.i("CleanMyVrLauncher", "in-game menu: found " + g + " at the second look");
+            showGameMenu(g);
+        }
+    };
+
+    private void showGameMenuSoon() {
+        ui.removeCallbacks(checkGame);
+        if (gamePkg != null || !getIntent().getBooleanExtra(EXTRA_FROM_LIBRARY, false)) return;
+        ui.postDelayed(checkGame, 700);
+    }
 
     /** Show the in-game menu for the VR app running behind the launcher (null hides it). */
     void showGameMenu(String pkg) {
@@ -1573,5 +1753,39 @@ public class MainActivity extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
-    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    /**
+     * A short message, drawn inside the launcher's own panel. Android's Toast is shown by the system in a small
+     * fixed box, and in VR that cuts the text off, so the launcher shows its own line at the bottom instead.
+     */
+    void toast(String s) {
+        if (s == null || s.isEmpty()) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) { ui.post(() -> toast(s)); return; }
+        if (rootFrame == null) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); return; }
+        ui.removeCallbacks(hideSnack);
+        if (snack == null) {
+            snack = text("", 15, TEXT, false);
+            snack.setGravity(Gravity.CENTER);
+            snack.setPadding(dp(24), dp(14), dp(24), dp(14));
+            snack.setBackground(round(0xF02A2F3A, dp(20)));
+            snack.setMaxWidth(dp(760));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            lp.bottomMargin = dp(26);
+            lp.leftMargin = dp(24);
+            lp.rightMargin = dp(24);
+            snack.setLayoutParams(lp);
+            rootFrame.addView(snack);
+        }
+        snack.setText(s);
+        snack.setVisibility(View.VISIBLE);
+        snack.setAlpha(0f);
+        snack.animate().alpha(1f).setDuration(120).start();
+        snack.bringToFront();
+        ui.postDelayed(hideSnack, 2800);
+    }
+
+    private final Runnable hideSnack = () -> {
+        if (snack == null) return;
+        snack.animate().alpha(0f).setDuration(200)
+                .withEndAction(() -> { if (snack != null) snack.setVisibility(View.GONE); }).start();
+    };
 }

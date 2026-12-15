@@ -45,7 +45,6 @@ final class AppRepo {
             "com.oculus.guardiansetup",      // "Guardian Setup Activity" (boundary setup runs by itself)
             "com.oculus.os.qrcodereader",    // QrCodeReader
             "com.meta.linktabula.viewer",    // Tabula Viewer
-            "com.oculus.accountscenter",     // Accounts Center
             "com.oculus.panelapp.settings",  // Meta settings: ⋯ → Settings
             "com.android.settings",          // Android settings: ⋯ → Settings
             "com.android.documentsui",       // Android's file picker (Meta's Files is com.oculus.systemutilities)
@@ -175,6 +174,9 @@ final class AppRepo {
             if (r.isEmpty()) return false;
             i = q.setClassName(pkg, r.get(0).activityInfo.name);
         }
+        // With Shizuku the shell starts it, which also reaches screens this app may not open by itself.
+        if (i.getComponent() != null
+                && Shell.ok("am start -n " + i.getComponent().flattenToShortString())) return true;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             ctx.startActivity(i);

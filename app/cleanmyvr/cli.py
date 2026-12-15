@@ -242,6 +242,15 @@ def menu_extras(h):
         extras.install_qhs(h, progress)
     elif q["installed"] and yes("Remove Quest Home Switcher?"):
         extras.remove_qhs(h, progress)
+    z = extras.shizuku_status(h)
+    state = "not installed" if not z["installed"] else (
+        f"installed {z['version'] or ''} · {'running' if z['running'] else 'not running'}")
+    print(bold("\nShizuku") + dim(f"  ({state})"))
+    print("   " + z["note"])
+    if yes("Install / update Shizuku for the launcher?" if not z["installed"] else "Show what to do in the headset?"):
+        extras.install_shizuku(h, progress)
+    elif z["installed"] and yes("Remove Shizuku?"):
+        extras.remove_shizuku(h, progress)
 
 
 def fix_drift(h, rc):

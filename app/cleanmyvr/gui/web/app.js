@@ -166,6 +166,13 @@ async function extrasPage() {
     <p class="muted small">${esc(s.qhs.note)}</p>`;
   $("#btn-qhs-install").textContent = s.qhs.installed ? "Finish setup / update" : "Set up Quest Home Switcher";
   $("#btn-qhs-remove").disabled = !s.qhs.installed;
+  const z = s.shizuku;
+  const steps = z.steps.map((t, i) => `<li>${esc(t)}</li>`).join("");
+  $("#shz-box").innerHTML = `<b>${z.installed ? "Installed (" + esc(z.version || "?") + ")" : "Not installed"} · ${z.running ? "running" : "not running"}</b>
+    <p class="muted small">${esc(z.note)}</p>
+    <p class="small"><b>In the headset:</b></p><ol class="small">${steps}</ol>`;
+  $("#btn-shz-install").textContent = z.installed ? "Show the steps again" : "Install Shizuku";
+  $("#btn-shz-remove").disabled = !z.installed;
   $("#btn-ex-install").disabled = s.aurora;
   $("#btn-ex-remove").disabled = !s.aurora;
 }
@@ -243,6 +250,8 @@ function wire() {
   $("#btn-qhs-install").onclick = () => run("install_qhs", {}, "Set up Quest Home Switcher? It's a third-party app: once set up it has shell-level access to the headset through its own Wireless ADB. Removable any time.");
   $("#btn-qhs-remove").onclick = () => run("remove_qhs", {}, "Remove Quest Home Switcher?");
   $("#btn-ex-remove").onclick = () => run("remove_play_apps", {}, "Remove Aurora Store?");
+  $("#btn-shz-install").onclick = () => run("install_shizuku", {}, "Install Shizuku? CleanMyVR downloads the Quest fork from GitHub, installs it with the permissions it needs, turns on Wireless debugging and opens it. The log then shows what to do in the headset. Optional: the launcher works without it.");
+  $("#btn-shz-remove").onclick = () => run("remove_shizuku", {}, "Remove Shizuku? The launcher goes back to its normal way.");
   $("#btn-rs-backup").onclick = () => run("restore_backup", {src: $("#rs-src").value, user: picked("rsuser")}, "Copy this backup onto the picked profile?");
 }
 

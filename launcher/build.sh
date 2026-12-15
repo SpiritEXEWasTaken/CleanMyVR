@@ -15,6 +15,9 @@ KEYTOOL=${JAVA_HOME:+$JAVA_HOME/bin/}keytool
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 
 OUT=build
+# Shizuku (optional shell access; see Shell.java). Plain jars, because this build has no Gradle.
+LIBS="libs/shizuku-api.jar libs/shizuku-provider.jar libs/shizuku-aidl.jar libs/shizuku-shared.jar"
+LIBSCP=${LIBS// /:}
 # The launcher shares the app's version (app/cleanmyvr/__init__.py), so every release updates in place.
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' ../app/cleanmyvr/__init__.py)
 IFS=. read -r V1 V2 V3 <<<"$VERSION"
@@ -26,10 +29,10 @@ rm -rf "$OUT" && mkdir -p "$OUT"/{res,gen,classes,dex}
   --version-name "$VERSION" --version-code "$VERSION_CODE" --replace-version \
   --java "$OUT/gen" -A assets "$OUT/res/res.zip"
 
-"$JAVAC" -source 11 -target 11 -Xlint:-options -encoding UTF-8 -classpath "$JAR" \
+"$JAVAC" -source 11 -target 11 -Xlint:-options -encoding UTF-8 -classpath "$JAR:$LIBSCP" \
   -d "$OUT/classes" $(find src "$OUT/gen" -name '*.java')
 
-"$BT/d8" --min-api 29 --lib "$JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+"$BT/d8" --min-api 29 --lib "$JAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class') $LIBS
 python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "a").write(sys.argv[2], "classes.dex")' \
   "$OUT/unsigned.apk" "$OUT/dex/classes.dex"
 

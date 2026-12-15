@@ -63,7 +63,7 @@ class Api:
 
     def extras_status(self):
         h = self._need()
-        return {**extras.status(h), "qhs": extras.qhs_status(h)}
+        return {**extras.status(h), "qhs": extras.qhs_status(h), "shizuku": extras.shizuku_status(h)}
 
     def default_backup_dir(self, user):
         return str(Path.home() / "Quest-Backups" / f"profile-{user}")
@@ -114,6 +114,8 @@ class Api:
             "install_play_apps": lambda: extras.install_play_apps(h, self._log),
             "remove_play_apps": lambda: extras.remove_play_apps(h, self._log),
             "install_qhs": lambda: extras.install_qhs(h, self._log),
+            "install_shizuku": lambda: extras.install_shizuku(h, self._log),
+            "remove_shizuku": lambda: extras.remove_shizuku(h, self._log),
             "block": lambda: blocker.block(h, list(args["pkgs"]), self._log),
             "unblock": lambda: blocker.unblock(h, list(args["pkgs"]), self._log),
             "remove_qhs": lambda: extras.remove_qhs(h, self._log),

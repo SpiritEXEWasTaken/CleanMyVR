@@ -56,6 +56,7 @@ public class LibraryInterceptor extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = new java.lang.ref.WeakReference<>(this);
+        Shell.watchBinder();
         CrashGuard.install(this);
         connectedAt = SystemClock.elapsedRealtime();
         SettingsBackup.restoreIfFresh(this);
@@ -94,7 +95,7 @@ public class LibraryInterceptor extends AccessibilityService {
         if (isMetaLibrary(pkg, cls) || isSystemBar(pkg, cls)) { onLibrary(cls, null); return; }
         // Inside a VR game Navigator's first window is sometimes just a ViewGroup from the Library app.
         if (pkg.equals("com.oculus.panelapp.library") || pkg.equals("com.oculus.systemux")) {
-            String game = vrAppInFront();
+            String game = vrAppInFront(this);
             if (game != null) onLibrary(cls, game);
         }
     }
@@ -140,13 +141,13 @@ public class LibraryInterceptor extends AccessibilityService {
         lastFire = now;
 
         // Inside a VR game the Meta button opens Navigator: show our in-game menu instead (unless turned off).
-        String found = knownGame != null ? knownGame : vrAppInFront();
+        String found = knownGame != null ? knownGame : vrAppInFront(this);
         if (found == null && !cls.endsWith("LibraryActivity")) {
             // Right after a profile switch Android's usage record can lag a moment behind: look once more.
             // (Only when Navigator opened as the bar, i.e. something may be in front; not at an empty Home.)
             SystemClock.sleep(250);
-            found = vrAppInFront();
-            if (found == null) Log.i(TAG, "no VR game in front: " + lastSeen);
+            found = vrAppInFront(this);
+            if (found == null) Log.i(TAG, "no VR app in front");
         }
         final String game = found;
         if (game != null && !new Prefs(this).inGameMenu()) {
@@ -159,11 +160,13 @@ public class LibraryInterceptor extends AccessibilityService {
 
         if (MainActivity.wasInFront(now)) {
             Log.i(TAG, "Meta button pressed while launcher showing: closing launcher (and Navigator)");
-            // Back/Home don't close Navigator, but an app coming to the front does: bring the launcher forward
-            // for a moment (that dismisses Navigator), and let it close itself right after.
-            main.postDelayed(() -> startActivity(new Intent(this, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                    .putExtra(MainActivity.EXTRA_CLOSE, true)), 80);
+            // Horizon reopens Navigator when the last panel closes ("last panel was closed"). Go to the
+            // Home environment first, close the launcher, then dismiss the Navigator Horizon brings back.
+            main.postDelayed(() -> {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+                main.postDelayed(MainActivity::closeIfOpen, 150);
+                main.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_BACK), 500);
+            }, 80);
             return;
         }
 
@@ -183,6 +186,12 @@ public class LibraryInterceptor extends AccessibilityService {
      * App info page was left open for the user to finish.
      */
     static boolean forceStop(android.content.Context c, String pkg, String label, java.util.function.Consumer<Boolean> onDone) {
+        // With Shizuku the launcher stops the app itself: no App info page, and nothing to read on screen.
+        if (Shell.exec("am force-stop " + pkg) != null) {
+            Log.i(TAG, "Force stop: am force-stop " + pkg + " (Shizuku)");
+            if (onDone != null) onDone.accept(true);
+            return true;
+        }
         LibraryInterceptor s = instance.get();
         if (s == null) return false;
         s.stopPkg = pkg;
@@ -371,60 +380,137 @@ public class LibraryInterceptor extends AccessibilityService {
     }
 
     /**
-     * The VR (immersive) app that's currently running in front, if any, from Android's usage events:
-     * the most recently resumed non-shell app, if it's a VR app and hasn't stopped since.
-     * (Immersive apps don't show up as windows to accessibility services, so this is the reliable way.)
+     * The VR (immersive) app that's in front right now, or null when something else is. Android's usage events
+     * say which app resumed and which of its activities is newest. (Immersive apps don't show up as windows to
+     * accessibility services, so this is the reliable way to find them.)
+     * Pressing the Meta button brings Meta's own UI to the front too (the menu bar, people, the Store panel…),
+     * so those are skipped. The first real app below them is what you are looking at: only a VR app there gets
+     * the in-game menu. A normal (flat) app, or a game still running behind one, must not.
      */
-    private String lastSeen = "";
-
-    private String vrAppInFront() {
+    static String vrAppInFront(android.content.Context c) {
+        // With Shizuku, Android's own activity list says exactly which app is in front. Meta's own UI can be
+        // there too (the menu bar, people, the Store panel): then fall through to the usage record below,
+        // which looks under it.
+        String[] front = topActivity();
+        if (front != null) {
+            String p = front[0];
+            if (!p.equals(c.getPackageName()) && !isShellChrome(p) && !isSystemApp(c, p)) {
+                if (!isVrApp(c, p)) return null;                          // a normal app is in front
+                if (flatActivity(c, p, front[1])) return null;             // its flat window, not its VR mode
+                return p;
+            }
+        }
         try {
-            UsageStatsManager usm = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            UsageStatsManager usm = (UsageStatsManager) c.getSystemService(USAGE_STATS_SERVICE);
             long now = System.currentTimeMillis();
             UsageEvents ev = usm.queryEvents(now - 12L * 3600 * 1000, now);
             UsageEvents.Event e = new UsageEvents.Event();
-            String last = null;
-            java.util.Map<String, Integer> state = new java.util.HashMap<>();
+            java.util.List<String> running = new java.util.ArrayList<>();          // newest at the end
+            java.util.Map<String, String> lastClass = new java.util.HashMap<>();   // its newest activity
             while (ev.hasNextEvent()) {
                 ev.getNextEvent(e);
                 String p = e.getPackageName();
                 int t = e.getEventType();
                 if (t == UsageEvents.Event.ACTIVITY_RESUMED) {
-                    state.put(p, t);
-                    if (!isShellChrome(p) && !p.equals(getPackageName())) last = p;
+                    lastClass.put(p, e.getClassName());
+                    if (isShellChrome(p) || p.equals(c.getPackageName())) continue;
+                    running.remove(p);          // resumed again: move it to the top
+                    running.add(p);
                 } else if (t == UsageEvents.Event.ACTIVITY_STOPPED) {
-                    state.put(p, t);
+                    running.remove(p);          // closed (or swiped away): not in front any more
                 }
             }
-            if (last == null || Integer.valueOf(UsageEvents.Event.ACTIVITY_STOPPED).equals(state.get(last))) {
-                lastSeen = "last app " + last + (last != null ? " (stopped)" : "");
-                return null;
+            for (int i = running.size() - 1; i >= 0; i--) {
+                String p = running.get(i);
+                if (isShellChrome(p) || p.equals(c.getPackageName()) || isSystemApp(c, p)) continue;
+                if (!isVrApp(c, p)) return null;                                  // a normal app is in front
+                if (showsFlatWindow(p) || flatActivity(c, p, lastClass.get(p))) return null;   // its 2D window
+                return p;
             }
-            if (!isVrApp(last)) { lastSeen = "last app " + last + " (not a VR app)"; return null; }
-            return last;
+            return null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** A VR game/app: has a VR activity and isn't part of the system (Meta's Browser has a VR mode too). */
-    private boolean isVrApp(String pkg) {
+    /**
+     * The package and activity of the app in front, from Android's own list (`dumpsys activity`). Only with
+     * Shizuku: an app can't ask Android that itself. Null when it isn't available or nothing could be read.
+     */
+    private static String[] topActivity() {
+        // Horizon prints "Resumed: ActivityRecord{... u0 pkg/cls ...}" (top first) and "ResumedActivity: ...";
+        // plain Android prints "topResumedActivity=" or "mResumedActivity:".
+        String out = Shell.exec("dumpsys activity activities | grep -m1 -E "
+                + "'Resumed: ActivityRecord|ResumedActivity: ActivityRecord|topResumedActivity=|mResumedActivity:'");
+        if (out == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("u\\d+ ([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)").matcher(out);
+        if (!m.find()) return null;
+        String pkg = m.group(1), cls = m.group(2);
+        if (cls.startsWith(".")) cls = pkg + cls;      // "com.foo/.Bar" is "com.foo.Bar"
+        return new String[]{pkg, cls};
+    }
+
+    /** Part of the system: Meta's own apps are never the VR game behind the launcher. */
+    private static boolean isSystemApp(android.content.Context c, String pkg) {
         try {
-            android.content.pm.ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
-            if ((ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) return false;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
+            return (c.getPackageManager().getApplicationInfo(pkg, 0).flags
+                    & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (Exception e) {
+            return true;                        // gone: nothing to show
         }
+    }
+
+    /** A VR game/app: has a VR activity and isn't part of the system (Meta's Browser has a VR mode too). */
+    private static boolean isVrApp(android.content.Context c, String pkg) {
+        if (isSystemApp(c, pkg)) return false;
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(AppRepo.VR_CATEGORY).setPackage(pkg);
-        return !getPackageManager().queryIntentActivities(q, PackageManager.MATCH_ALL).isEmpty();
+        return !c.getPackageManager().queryIntentActivities(q, PackageManager.MATCH_ALL).isEmpty();
+    }
+
+    /**
+     * The app is showing a normal (2D) panel window right now. Immersive VR apps have no window the service can
+     * see, so a window of that app means it is running as a flat app (many apps have both a panel and a VR mode).
+     */
+    private static boolean showsFlatWindow(String pkg) {
+        LibraryInterceptor s = instance.get();
+        return s != null && s.hasWindow(pkg);
+    }
+
+    private boolean hasWindow(String pkg) {
+        try {
+            for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                CharSequence p = r != null ? r.getPackageName() : null;
+                if (p == null) p = w.getTitle();
+                if (p != null && pkg.contentEquals(p)) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    /**
+     * The app's newest activity is its normal (panel) one, not one of its VR activities: you are looking at its
+     * 2D window, even if the app can also run in VR. An activity we can't place either way counts as VR.
+     */
+    private static boolean flatActivity(android.content.Context c, String pkg, String cls) {
+        if (cls == null || cls.isEmpty()) return false;
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        Intent vr = new Intent(Intent.ACTION_MAIN).addCategory(AppRepo.VR_CATEGORY).setPackage(pkg);
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(vr, PackageManager.MATCH_ALL))
+            if (ri.activityInfo != null && cls.equals(ri.activityInfo.name)) return false;   // a VR activity
+        Intent flat = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(flat, 0))
+            if (ri.activityInfo != null && cls.equals(ri.activityInfo.name)) return true;    // a normal activity
+        return false;
     }
 
     /** Shell/system overlays that appear around app windows without replacing them. */
     private static boolean isShellChrome(String pkg) {
         return pkg.equals("com.oculus.vrshell") || pkg.equals("com.meta.systemui")
-                || pkg.equals("com.oculus.panelapp.library") || pkg.equals("com.oculus.systemux")
-                || pkg.equals("android") || pkg.equals("com.oculus.panelapp.settings")
-                || pkg.startsWith("com.oculus.os.") || pkg.equals("com.oculus.guardian");
+                || pkg.startsWith("com.oculus.panelapp.") || pkg.equals("com.oculus.systemux")
+                || pkg.equals("android") || pkg.startsWith("com.oculus.os.")
+                || pkg.equals("com.oculus.guardian") || pkg.equals("com.oculus.systemutilities");
     }
 
     @Override

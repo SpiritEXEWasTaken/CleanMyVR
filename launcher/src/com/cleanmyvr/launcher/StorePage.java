@@ -26,6 +26,8 @@ final class StorePage {
     private static final Map<String, Store.Release> releases = new ConcurrentHashMap<>();
     private static final Map<String, Long> fetchedAt = new ConcurrentHashMap<>();
     private static final Map<String, String> errors = new ConcurrentHashMap<>();
+    private static final Map<String, String> challengeUrls = new ConcurrentHashMap<>();
+    private static volatile Runnable afterCaptcha;
     private static final Map<String, String> progress = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> fetching = new ConcurrentHashMap<>();
 
@@ -108,7 +110,25 @@ final class StorePage {
     }
 
     /** Re-check every app's latest release (and re-read the list). */
-    void refreshAll() { fetchedAt.clear(); errors.clear(); m.render(); }
+    void refreshAll() { fetchedAt.clear(); errors.clear(); challengeUrls.clear(); m.render(); }
+
+    /** Open the page in the in-app browser so the user can solve a captcha, then retry. */
+    private void openCaptcha(String url, Runnable retry) {
+        afterCaptcha = retry;
+        try {
+            m.startActivity(new Intent(m, CaptchaActivity.class).putExtra(CaptchaActivity.EXTRA_URL, url));
+        } catch (Exception e) {
+            afterCaptcha = null;
+            m.toast("Couldn't open the browser");
+        }
+    }
+
+    /** MainActivity.onResume, after the captcha browser closes: retry the failed step. */
+    static void onCaptchaReturn() {
+        Runnable r = afterCaptcha;
+        afterCaptcha = null;
+        if (r != null) r.run();
+    }
 
     private static String key(Store.Source s) { return Store.normalize(s.url); }
 
@@ -121,8 +141,14 @@ final class StorePage {
             try {
                 releases.put(k, store.latest(s));
                 errors.remove(k);
+                challengeUrls.remove(k);
             } catch (Exception e) {
-                errors.put(k, e.getMessage() == null ? "Couldn't check" : e.getMessage());
+                if (e instanceof Http.ChallengeException) {
+                    challengeUrls.put(k, ((Http.ChallengeException) e).url);
+                    errors.put(k, "Needs a captcha check");
+                } else {
+                    errors.put(k, e.getMessage() == null ? "Couldn't check" : e.getMessage());
+                }
             }
             fetchedAt.put(k, System.currentTimeMillis());
             fetching.remove(k);
@@ -184,11 +210,19 @@ final class StorePage {
         TextView btn;
         if (prog != null) {
             btn = m.pill(prog, false);
+        } else if (r == null && challengeUrls.containsKey(k)) {
+            btn = m.pill("Solve captcha", true);
+            btn.setOnClickListener(v -> openCaptcha(challengeUrls.get(k), () -> {
+                fetchedAt.remove(k);
+                errors.remove(k);
+                challengeUrls.remove(k);
+                m.render();
+            }));
         } else if (r == null && err == null) {
             btn = m.pill("Checking…", false);
         } else if (r == null) {
             btn = m.pill("Retry", false);
-            btn.setOnClickListener(v -> { fetchedAt.remove(k); errors.remove(k); m.render(); });
+            btn.setOnClickListener(v -> { fetchedAt.remove(k); errors.remove(k); challengeUrls.remove(k); m.render(); });
         } else if (status.equals("update")) {
             btn = m.pill("Update", true);
             btn.setOnClickListener(v -> install(s, r));
@@ -217,7 +251,24 @@ final class StorePage {
             pm.getMenu().add("Reinstall " + r.tag).setOnMenuItemClickListener(i -> { install(s, r); return true; });
         if (s.pkg != null && store.isInstalled(s.pkg))
             pm.getMenu().add("Uninstall").setOnMenuItemClickListener(i -> {
-                m.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + s.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                if (!Shell.available()) {              // normal way: Android's own "uninstall?" dialog
+                    m.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + s.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return true;
+                }
+                m.toast("Removing " + s.name + "…");
+                m.net.execute(() -> {                  // Shizuku: done here, no dialog to answer in VR
+                    boolean done = store.uninstall(s.pkg);
+                    m.ui.post(() -> {
+                        if (done) {
+                            m.toast(s.name + " removed");
+                            m.render();
+                        } else {
+                            m.toast("Couldn't remove it; Android asks instead");
+                            m.startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + s.pkg))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        }
+                    });
+                });
                 return true;
             });
         if (r != null)
@@ -246,8 +297,13 @@ final class StorePage {
                 progress.put(k, "Installing…");
             } catch (Exception e) {
                 progress.remove(k);
-                String msg = e.getMessage() == null ? "Download failed" : e.getMessage();
-                m.ui.post(() -> m.toast(msg));
+                if (e instanceof Http.ChallengeException) {
+                    final String url = ((Http.ChallengeException) e).url;
+                    m.ui.post(() -> openCaptcha(url, () -> install(s, r)));
+                } else {
+                    String msg = e.getMessage() == null ? "Download failed" : e.getMessage();
+                    m.ui.post(() -> m.toast(msg));
+                }
             }
             m.ui.post(m::renderIfStore);
         });

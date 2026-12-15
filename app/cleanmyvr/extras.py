@@ -184,3 +184,86 @@ def remove_qhs(h: Headset, progress=lambda m: None) -> None:
     S.record(s, "remove_quest_home_switcher", user)
     S.save(h, s)
     progress("Quest Home Switcher removed." if "Success" in r.out else "Quest Home Switcher wasn't installed.")
+
+
+# ---------------------------------------------------------------------------------------- Shizuku
+# https://github.com/thedjchi/Shizuku : a Shizuku fork with VR headset and TV support (the original's pairing
+# screen does not work in VR). It hands other apps the ADB shell's rights. Optional: the launcher works without it.
+SHIZUKU = "moe.shizuku.privileged.api"
+SHIZUKU_REPO = "thedjchi/Shizuku"
+SHIZUKU_NOTE = ("Shizuku hands apps the ADB shell's rights. With it the launcher closes an app in one step, sees "
+                "exactly which app is in front, and installs without an Android dialog. Optional: without it the "
+                "launcher uses its normal way.")
+SHIZUKU_STEPS = (
+    "On the headset, open Shizuku: Library → Apps → Shizuku, or the launcher's Meta Stock tab.",
+    "In Shizuku, tap \u201cStart via Wireless debugging\u201d. The headset must be on Wi-Fi, with Wireless debugging on.",
+    "First time only: Shizuku shows a pairing code. Open Developer settings → Wireless debugging → "
+    "\u201cPair device with pairing code\u201d and type that code in Shizuku.",
+    "If no pairing code shows in VR, turn on Shizuku's legacy pairing setting.",
+    "In the launcher: ⋯ → \u201cShizuku: running, not allowed\u201d, then Allow (one time).",
+    "Optional: in Shizuku's settings, turn on start on boot, so you skip the start after each reboot.",
+)
+
+
+def shizuku_status(h: Headset) -> dict:
+    user = h.adb.current_user()
+    installed = SHIZUKU in h.adb.packages(user)
+    running = bool(h.adb.sh("pidof shizuku_server"))
+    version = None
+    if installed:
+        version = h.adb.sh(f"dumpsys package {SHIZUKU} | grep -m1 versionName").split("=")[-1].strip() or None
+    return {"installed": installed, "running": running, "version": version,
+            "note": SHIZUKU_NOTE, "steps": list(SHIZUKU_STEPS)}
+
+
+def _latest_apk(repo: str) -> dict:
+    """The APK of a GitHub project's newest release."""
+    rel = json.loads(_get(f"https://api.github.com/repos/{repo}/releases/latest"))
+    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", []) if a["name"].endswith(".apk")}
+    if not assets:
+        raise RuntimeError(f"The latest release of {repo} has no APK.")
+    name = next(iter(assets))
+    return {"tag": rel["tag_name"].lstrip("v"), "name": name, "url": assets[name]}
+
+
+def install_shizuku(h: Headset, progress=lambda m: None) -> dict:
+    """Install the Shizuku fork that works on Quest, then say what to do on the headset."""
+    user = h.adb.current_user()
+    rel = _latest_apk(SHIZUKU_REPO)
+    progress(f"Downloading Shizuku {rel['tag']} from GitHub…")
+    data = _get(rel["url"], timeout=300)
+    with tempfile.TemporaryDirectory() as tmp:
+        apk = Path(tmp) / rel["name"]
+        apk.write_bytes(data)
+        r = h.adb.run("install", "-r", "--user", str(user), str(apk), timeout=300)
+        if "Success" not in r.out:
+            raise RuntimeError(f"Shizuku: install failed: {r.text}")
+    # It switches debugging settings itself and updates itself; a computer can grant both of those now.
+    h.adb.shell(f"pm grant --user {user} {SHIZUKU} android.permission.WRITE_SECURE_SETTINGS")
+    h.adb.shell(f"appops set --user {user} {SHIZUKU} REQUEST_INSTALL_PACKAGES allow")
+    progress("Shizuku installed.")
+    if set_wireless_debugging(h, True):
+        progress("Wireless debugging is on: Shizuku starts through it.")
+    else:
+        progress("Wireless debugging could not be turned on: join Wi-Fi on the headset, then press this again.")
+    h.adb.shell(f"am start --user {user} -a android.intent.action.MAIN "
+                f"-c android.intent.category.LAUNCHER -p {SHIZUKU}")
+    progress("Opened Shizuku in the headset. Now do this there:")
+    for i, line in enumerate(SHIZUKU_STEPS, 1):
+        progress(f"  {i}. {line}")
+    st = S.load(h)
+    st.setdefault("extras", {})["shizuku"] = {"at": S.now(), "user": user, "version": rel["tag"]}
+    S.record(st, "install_shizuku", user, version=rel["tag"])
+    S.save(h, st)
+    return {"version": rel["tag"], "steps": list(SHIZUKU_STEPS)}
+
+
+def remove_shizuku(h: Headset, progress=lambda m: None) -> None:
+    user = h.adb.current_user()
+    r = h.adb.shell(f"pm uninstall --user {user} {SHIZUKU}")
+    st = S.load(h)
+    st.setdefault("extras", {}).pop("shizuku", None)
+    S.record(st, "remove_shizuku", user)
+    S.save(h, st)
+    progress("Shizuku removed; the launcher uses its normal way again." if "Success" in r.out
+             else "Shizuku wasn't installed.")

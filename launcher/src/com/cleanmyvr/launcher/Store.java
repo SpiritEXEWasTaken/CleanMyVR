@@ -96,20 +96,30 @@ final class Store {
 
     List<Source> defaults() {
         List<Source> l = new ArrayList<>();
-        JSONObject cat = null;
+        JSONArray apps = null, bundled = null;
         File remote = new File(ctx.getFilesDir(), "catalog.json");
         try {
-            if (remote.exists()) cat = new JSONObject(new String(java.nio.file.Files.readAllBytes(remote.toPath()), "UTF-8"));
+            if (remote.exists()) apps = new JSONObject(new String(java.nio.file.Files.readAllBytes(remote.toPath()), "UTF-8")).optJSONArray("apps");
         } catch (Exception ignored) { }
-        if (cat == null) {
-            try (InputStream in = ctx.getAssets().open("catalog.json")) {
-                cat = new JSONObject(new String(Http.read(in), "UTF-8"));
-            } catch (Exception e) {
-                return l;
+        try (InputStream in = ctx.getAssets().open("catalog.json")) {
+            bundled = new JSONObject(new String(Http.read(in), "UTF-8")).optJSONArray("apps");
+        } catch (Exception ignored) { }
+        JSONArray merged = new JSONArray();
+        if (apps != null) for (int i = 0; i < apps.length(); i++) {
+            JSONObject o = apps.optJSONObject(i);
+            if (o != null) merged.put(o);
+        }
+        if (bundled != null) {   // keep new picks from the app even when an older remote list is cached
+            for (int i = 0; i < bundled.length(); i++) {
+                JSONObject b = bundled.optJSONObject(i);
+                if (b == null) continue;
+                boolean dup = false;
+                for (int j = 0; j < merged.length(); j++)
+                    if (normalize(b.optString("url")).equals(normalize(merged.optJSONObject(j).optString("url")))) dup = true;
+                if (!dup) merged.put(b);
             }
         }
-        JSONArray apps = cat.optJSONArray("apps");
-        if (apps == null) return l;
+        apps = merged;
         for (int i = 0; i < apps.length(); i++) {
             JSONObject o = apps.optJSONObject(i);
             if (o == null || o.optString("url").isEmpty()) continue;
@@ -347,6 +357,12 @@ final class Store {
             r.path = seg.get(i + 1);
             return r;
         }
+        if (r.host.equals("apkmirror.com") || r.host.equals("www.apkmirror.com")) {
+            r.kind = "apkmirror";
+            r.path = r.path.replaceAll("^/+", "").replaceAll("/+$", "");
+            if (r.path.split("/").length < 3) throw new Exception("Expected an apkmirror.com/apk/<maker>/<app> link");
+            return r;
+        }
         if (r.host.equals("github.com") || r.host.equals("www.github.com")) {
             r.kind = "github";
             String[] p = r.path.split("/");
@@ -382,9 +398,16 @@ final class Store {
                 r.assetUrl = loc;
                 Uri u = Uri.parse(loc);
                 java.util.List<String> seg = u.getPathSegments();
-                r.assetName = seg.isEmpty() ? "app.apk" : seg.get(seg.size() - 1);
-                // e.g. .../file/4756484/app-release.apk -> "file 4756484"
-                r.tag = seg.size() >= 2 ? "file " + seg.get(seg.size() - 2) : loc;
+                String fn = u.getQueryParameter("filename");
+                if (fn != null && !fn.isEmpty()) {
+                    // .../APK/<id>?filename=Via_7.6.1_APKPure.apk: the file name has the version
+                    r.assetName = fn;
+                    r.tag = fn;
+                } else {
+                    r.assetName = seg.isEmpty() ? "app.apk" : seg.get(seg.size() - 1);
+                    // e.g. .../file/4756484/app-release.apk -> "file 4756484"
+                    r.tag = seg.size() >= 2 ? "file " + seg.get(seg.size() - 2) : loc;
+                }
             } else if (code == 200) {
                 r.assetUrl = s.directUrl;
                 r.assetName = "app.apk";
@@ -414,12 +437,52 @@ final class Store {
         return r;
     }
 
+    /** APKMirror has no API: walk the app page, release page and download pages to get the APK link. */
+    private static Release latestApkmirror(String path) throws Exception {
+        final String base = "https://www.apkmirror.com";
+        String app = Http.getPage(base + "/" + path + "/");
+        String rel = match(app, "href=\"(/apk/[^\"#?]+-release/)\"");
+        if (rel == null) throw new Exception("No releases found on APKMirror");
+        Release r = new Release();
+        r.tag = match(rel, "-(\\d+(?:\\.\\d+)+)-release/?$");
+        String relPage = Http.getPage(base + rel);
+        if (r.tag == null) {
+            String v = match(relPage, "Version:\\s*(\\d+(?:\\.\\d+)+)");
+            r.tag = v != null ? v : rel;
+        }
+        String dl = match(relPage, "href=\"([^\"]*android-apk-download/)\"");
+        if (dl == null) throw new Exception("No APK download link on APKMirror");
+        String page1 = Http.getPage(abs(base, dl));
+        String key = match(page1, "href=\"([^\"]*android-apk-download/download/\\?key=[^\"]*)\"");
+        if (key == null) throw new Exception("APKMirror download link not found");
+        String page2 = Http.getPage(abs(base, unescape(key)));
+        String fin = match(page2, "href=\"([^\"]*download\\.php\\?id=[^\"]*)\"");
+        if (fin == null) throw new Exception("APKMirror file link not found");
+        r.assetUrl = abs(base, unescape(fin));
+        String fn = match(page2, "([A-Za-z0-9._()%-]+\\.apk)");
+        r.assetName = fn != null ? fn : (r.tag != null ? r.tag : "app") + ".apk";
+        return r;
+    }
+
+    private static String match(String text, String regex) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(text);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String unescape(String s) { return s.replace("&amp;", "&"); }
+
+    private static String abs(String base, String link) {
+        if (link.startsWith("http")) return link;
+        return link.startsWith("/") ? base + link : base + "/" + link;
+    }
+
     String fetchDescription(String url) {
         try {
             Repo r = parse(url);
             JSONObject o;
             switch (r.kind) {
                 case "fdroid": return "From F-Droid";
+                case "apkmirror": return "From APKMirror";
                 case "github": o = Http.getObject("https://api.github.com/repos/" + r.path); break;
                 case "gitlab": o = Http.getObject("https://" + r.host + "/api/v4/projects/" + URLEncoder.encode(r.path, "UTF-8")); break;
                 default: o = Http.getObject("https://" + r.host + "/api/v1/repos/" + r.path);
@@ -436,6 +499,7 @@ final class Store {
         if (s.directUrl != null) return latestDirect(s);
         Repo r = parse(s.url);
         if (r.kind.equals("fdroid")) return latestFdroid(r.path);
+        if (r.kind.equals("apkmirror")) return latestApkmirror(r.path);
         List<JSONObject> releases = new ArrayList<>();
         switch (r.kind) {
             case "github": {
@@ -533,7 +597,7 @@ final class Store {
 
     /** Downloads and hands the APK to Android's installer. Returns the package name. Background thread. */
     String downloadAndInstall(Source s, Release r, Http.Progress p) throws Exception {
-        File apk = new File(ctx.getExternalCacheDir(), "store/" + repoName(s.url) + ".apk");
+        File apk = new File(downloadsDir(), repoName(s.url) + ".apk");
         Http.download(r.assetUrl, apk, p);
         PackageManager pm = ctx.getPackageManager();
         PackageInfo info = pm.getPackageArchiveInfo(apk.getPath(), 0);
@@ -544,7 +608,7 @@ final class Store {
 
     /** "Install an APK file…": copy the picked file (any app, not just store ones) and install it. */
     String installLocalApk(android.net.Uri uri) throws Exception {
-        File apk = new File(ctx.getExternalCacheDir(), "store/picked.apk");
+        File apk = new File(downloadsDir(), "picked.apk");
         apk.getParentFile().mkdirs();
         try (InputStream in = ctx.getContentResolver().openInputStream(uri); OutputStream out = new java.io.FileOutputStream(apk)) {
             if (in == null) throw new Exception("Couldn't read that file");
@@ -557,7 +621,44 @@ final class Store {
         return install(apk, info);
     }
 
+    /**
+     * Remove an app for the profile in use through the shell (Shizuku). False when the launcher has to ask
+     * Android instead (its own "uninstall?" dialog).
+     */
+    boolean uninstall(String pkg) {
+        String user = Shell.currentUser();
+        if (user == null) return false;
+        String out = Shell.exec("pm uninstall --user " + user + " " + pkg);
+        if (out == null || !out.contains("Success")) return false;
+        AppRepo.invalidate();
+        return true;
+    }
+
+    /** Where downloaded APKs go; internal storage when external is not writable (secondary profiles). */
+    private File downloadsDir() {
+        File ext = ctx.getExternalCacheDir();
+        if (ext != null) {
+            File dir = new File(ext, "store");
+            if (dir.isDirectory() || dir.mkdirs()) {
+                if (dir.canWrite()) return dir;
+            }
+        }
+        File dir = new File(ctx.getCacheDir(), "store");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return dir;
+    }
+
     private String install(File apk, PackageInfo info) throws Exception {
+        // With Shizuku the shell installs it: no "install this app?" dialog to answer in VR.
+        String shellOut = Shell.exec("pm install -r \"" + apk.getPath() + "\"");
+        if (shellOut != null) {
+            if (!shellOut.contains("Success")) throw new Exception(shellOut.trim());
+            installed(info.packageName);
+            AppRepo.invalidate();
+            MainActivity.refreshIfOpen();
+            return info.packageName;
+        }
         PackageManager pm = ctx.getPackageManager();
         PackageInstaller installer = pm.getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);

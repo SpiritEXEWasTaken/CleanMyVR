@@ -37,6 +37,10 @@ convenience.
 - `launcher/src/com/cleanmyvr/launcher/`: Java launcher. Store picks live in the separate repo
   SpiritEXEWasTaken/launcher-appstore (`catalog.json`, fetched daily via `Store.CATALOG_URL`; edit it there).
   `launcher/assets/catalog.json` is only the offline fallback; releases refresh it from that repo
+- `Shell.java` is the optional Shizuku path (Shizuku API 12.2.0 jars in `launcher/libs`, because 13.x removed
+  `newProcess`; `build.sh` dexes them). Every caller asks `Shell.available()` and keeps its normal way, so
+  the launcher must work with Shizuku off, stopped or not allowed yet. `app/cleanmyvr/extras.py`
+  (`install_shizuku`) installs the fork that works on Quest and prints the steps for the headset.
 - The accessibility service (`LibraryInterceptor`) may read window content only for the Force stop flow
   (`forceStop`, App info of the app the user chose, time-limited). Keep it that way; README promises it
 - Tests use `FakeAdb` in `tests/test_core.py`; extend it rather than calling a real device in tests

@@ -53,6 +53,9 @@ On Linux, if the headset shows as "no permissions", add a udev rule for Meta's U
 - **Environment**: diagnoses the "Home is just a white sky" bug (see below).
 - **Launcher**: installs the companion launcher (Library replacement plus an app store).
 - **Restore**: reinstalls removed apps, or copies a backup back (game saves only into installed games).
+- **Extras → Shizuku (optional):** installs [the Shizuku fork with headset support](https://github.com/thedjchi/Shizuku)
+  and shows the steps to do in the headset (start it with Wireless debugging, then allow the launcher). It
+  gives the launcher shell access: no install dialogs, one-step app closing, and the exact app in front.
 - **Extras → Quest Home Switcher:** one button sets up [Quest Home Switcher](https://github.com/nikitat21/Quest-Home-Switcher)
   for switching Home environments: downloads it (SHA-256 checked, never a build less than 14 days old),
   installs it with its permissions granted so you skip the Wireless ADB pairing, turns on Wireless
@@ -108,9 +111,20 @@ Meta's Library on purpose, use **⋯ → Open Meta's Library once** (it lets exa
 **In-game menu:** inside a VR game, the Meta button opens the launcher too, over a blurred background
 made from the game's own cover art. A menu shows the game's name and package and has **Open Another
 App**, **Restart App** and **Close App**, plus **Resume** and **Meta menu** (Meta's own menu, for quick
-settings). Apps aren't allowed to close other apps, so Close/Restart open the game's Android App info
-page and press **Force stop** for you. Only then does the service read a screen's content: that one App
-info page, for a few seconds. Turn the in-game menu off in ⋯ → In-game menu.
+settings). It opens only for the VR app that is really in front, so it never shows over a normal app (also
+not for apps that have both a panel and a VR mode). Apps aren't allowed to close other apps, so
+Close/Restart open the game's Android App info page and press **Force stop** for you. Only then does the
+service read a screen's content: that one App info page, for a few seconds. Turn the in-game menu off in
+⋯ → In-game menu.
+
+**Shizuku (optional):** with [Shizuku](https://github.com/thedjchi/Shizuku) running, the launcher gets the
+ADB shell's rights. It then closes an app in one step (no App info page, nothing read on screen), reads
+Android's own activity list to know exactly which app is in front, installs and uninstalls without
+dialogs, opens Android settings directly, and gives itself the permissions CleanMyVR otherwise grants over
+USB (so Recheck's Repair works without a cable). Without Shizuku every one of those still works the normal
+way; the launcher's ⋯ menu shows which way it is using. CleanMyVR → Extras → Shizuku installs the fork that
+works on Quest and shows the steps in the headset. Shizuku must be started again after a reboot unless
+"start on boot" is on.
 
 - **Favorites:** tap the ☆ on a tile, or long-press → Add to Favorites
 - **Categories:** "+ New category" tab, or long-press a game → Categories. Long-press a
